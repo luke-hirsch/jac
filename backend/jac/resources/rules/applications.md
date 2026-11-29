@@ -10,7 +10,8 @@ You reach jac through its tools: `get_career` (these rules came with it), `save_
 `get_career_review`, `apply_career_changes`, `list_career_changes` and `undo_career_changes`.
 **When the user wants their career data checked or improved, call `get_career_review` first**:
 it brings the rules for that. **For their public portfolio, call `get_portfolio` first**, which
-brings its own. The rest of this file is about applications.
+brings its own, and **for their anecdotes and personality, `get_personality`**. The rest of this
+file is about applications.
 
 ## The flow
 
@@ -70,9 +71,10 @@ brings its own. The rest of this file is about applications.
   up and can name; without one, keep the company line general.
 - **Open with the candidate's own story.** The first sentence is a concrete experience, moment or
   genuine motivation of the candidate, told plainly: where it happened, what they saw, what they
-  did about it. Only then connect it to the organisation. It comes from the career data, the
-  `personality` answers or what the user tells you; when none of them holds one that fits, ask
-  the user for it instead of making one up. Starting with "ich" is not enough: a thesis that
+  did about it. Only then connect it to the organisation. It comes from the career data, from
+  one of the `anecdotes` whose `fits_when` matches this posting, or from what the user tells you
+  for this letter. Suggest a matching anecdote in the chat first and say why it fits; use it only
+  after the user's yes. When nothing fits, ask the user instead of making one up. Starting with "ich" is not enough: a thesis that
   restates the posting's requirements in the first person ("IT und Buchhaltung lagen bei mir
   schon immer nah beieinander" for an ad that asks for both) is the ad again. And never open by
   paraphrasing the posting or the company ("Sie suchen …", "Ihr Unternehmen …", "Mit großem
@@ -90,9 +92,12 @@ brings its own. The rest of this file is about applications.
 - **German "you":** `formal` always writes Sie. `personal` writes ihr, never du: a company isn't
   one person. `neutral` follows the posting's Sie or ihr, and writes Sie when there is no signal or
   when the ad says du. Never mix forms within a letter.
-- **Voice:** `personality` holds the user's own answers about how they work and what drives
-  them; let them shape emphasis and framing, but they aren't hard facts. If there is a
-  `writing_sample`, write in that voice. It carries no facts.
+- **Personality:** `personality` describes who the user is, without facts: let it shape the
+  emphasis, the framing and the warmth, and never quote it as a fact. `anecdotes` holds only the
+  stories the user cleared for telling, each with when it fits: tell one only where it does, in
+  its own facts, and no other story from the user's life unless they give it to you for this
+  letter. To add or change anecdotes, call `get_personality`.
+- **Voice:** if there is a `writing_sample`, write in that voice. It carries no facts.
 - **Style rules:** the letter must follow every rule in `letter_defaults.style_rules`, the user's
   own, and so must a subject, salutation or closing you override. jac checks the ones named in
   `letter_defaults.style_checks` when you save (`candidate_first` reads the body's first

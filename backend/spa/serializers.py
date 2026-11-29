@@ -16,27 +16,16 @@ from spa.blocks import (
 )
 from spa.captcha import MAX_PAYLOAD_LEN
 from spa.models import (
+    MAX_ANECDOTES,
+    Anecdote,
     PersonalityProfile,
-    PersonalityQuestion,
     PortfolioBlock,
     PortfolioLink,
     UserProfile,
 )
-from spa.personality_questions import MAX_ANSWER_KEY_LEN, MAX_ANSWER_LEN, MAX_ANSWERS
 
-
-def _unique_question_slug(user, prompt: str) -> str:
-    """A slug for a new user question, unique within the user's *visible* set (own rows +
-    system defaults) so a user's key can never collide with — and shadow — a default's."""
-    base = slugify(prompt)[:40] or "question"
-    taken = set(
-        PersonalityQuestion.objects.for_user(user).values_list("slug", flat=True)  # type: ignore
-    )
-    slug, n = base, 2
-    while slug in taken:
-        slug, n = f"{base}-{n}", n + 1
-    return slug
-
+# A questionnaire visitor's free-text question: one tweet.
+MAX_QUERY_LEN = 280
 
 FEATURED_ID_RE = re.compile(
     r"^(skill|job|education|certification|project|language|block):\d+$"
@@ -173,18 +162,16 @@ class UserProfileSerializer(serializers.ModelSerializer):
 
 class PersonalityProfileSerializer(serializers.ModelSerializer):
     user = serializers.HiddenField(default=serializers.CurrentUserDefault())
-    questions = serializers.SerializerMethodField()
+    dossier_stale = serializers.SerializerMethodField()
 
     class Meta:
         model = PersonalityProfile
         fields = (
             "id",
             "user",
-            "answers",
             "dossier",
-            "questions",
-            "answers_updated_at",
-            "dossier_built_at",
+            "dossier_updated_at",
+            "dossier_stale",
             "letter_tone",
             "letter_focus",
             "style_rules",
@@ -200,58 +187,15 @@ class PersonalityProfileSerializer(serializers.ModelSerializer):
         )
         read_only_fields = (
             "id",
-            "dossier",
-            "questions",
-            "answers_updated_at",
-            "dossier_built_at",
+            "dossier_updated_at",
             "style_dossier",
             "sample_updated_at",
             "style_built_at",
             "updated_at",
         )
 
-    def get_questions(self, obj):
-        rows = sorted(
-            PersonalityQuestion.objects.for_user(obj.user),  # type: ignore
-            key=lambda q: (q.user_id == obj.user_id, q.order, q.pk),
-        )
-        return [
-            {
-                "pk": q.pk,
-                "slug": q.slug,
-                "prompt": q.prompt,
-                "editable": q.user_id == obj.user_id,
-            }
-            for q in rows
-        ]
-
-    def validate_answers(self, answers):
-        """Drop blank/whitespace-only answers; reject any answer over the one-tweet cap.
-
-        Keys are not pinned to the question pool — the frontend owns which questions render, so a
-        sparse dict (answering 5 of 12) is valid. Only the size caps are enforced here.
-        """
-        if not isinstance(answers, dict):
-            raise serializers.ValidationError(
-                "Expected a mapping of question id -> answer."
-            )
-        if len(answers) > MAX_ANSWERS:
-            raise serializers.ValidationError(f"At most {MAX_ANSWERS} answers.")
-        cleaned: dict = {}
-        for key, value in answers.items():
-            if len(key) > MAX_ANSWER_KEY_LEN:
-                raise serializers.ValidationError("That's not a question id.")
-            if value is not None and not isinstance(value, str):
-                raise serializers.ValidationError(f"Answer '{key}' must be text.")
-            text = (value or "").strip()
-            if not text:
-                continue  # blank answer -> dropped, not stored
-            if len(text) > MAX_ANSWER_LEN:
-                raise serializers.ValidationError(
-                    f"Answer '{key}' exceeds the {MAX_ANSWER_LEN}-character limit."
-                )
-            cleaned[key] = text
-        return cleaned
+    def get_dossier_stale(self, obj) -> bool:
+        return obj.dossier_stale()
 
     def validate_style_rules(self, value):
         """One rule per line, as the writers read them: trimmed, blank lines dropped."""
@@ -262,8 +206,11 @@ class PersonalityProfileSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         from django.utils import timezone
 
-        if "answers" in validated_data:
-            instance.answers_updated_at = timezone.now()
+        if (
+            "dossier" in validated_data
+            and validated_data["dossier"] != instance.dossier
+        ):
+            instance.dossier_updated_at = timezone.now()
         if (
             "writing_sample" in validated_data
             and validated_data["writing_sample"] != instance.writing_sample
@@ -272,38 +219,45 @@ class PersonalityProfileSerializer(serializers.ModelSerializer):
         return super().update(instance, validated_data)
 
 
-class PersonalityQuestionSerializer(serializers.ModelSerializer):
-    """CRUD over a user's own personality questions. `slug` is server-assigned on create and
-    read-only thereafter (editing a prompt keeps the answer key intact). `editable` mirrors the
-    embedded-questions flag so one shape serves both endpoints."""
+class AnecdoteSerializer(serializers.ModelSerializer):
+    """One of the user's anecdotes, from the page or from Claude (`save_anecdote`). A story to
+    tell has to say when it fits; a vibe-only one may leave that blank."""
 
     user = serializers.HiddenField(default=serializers.CurrentUserDefault())
-    editable = serializers.SerializerMethodField()
 
     class Meta:
-        model = PersonalityQuestion
-        fields = ("pk", "user", "slug", "prompt", "order", "editable")
-        read_only_fields = ("slug", "order")
-
-    def get_editable(self, obj) -> bool:
-        request = self.context.get("request")
-        return bool(request and obj.user_id == request.user.id)
-
-    def validate_prompt(self, value):
-        text = (value or "").strip()
-        if not text:
-            raise serializers.ValidationError("A question needs a prompt.")
-        if len(text) > MAX_ANSWER_LEN:
-            raise serializers.ValidationError(
-                f"Question exceeds the {MAX_ANSWER_LEN}-character limit."
-            )
-        return text
-
-    def create(self, validated_data):
-        validated_data["slug"] = _unique_question_slug(
-            validated_data["user"], validated_data["prompt"]
+        model = Anecdote
+        fields = (
+            "id",
+            "user",
+            "title",
+            "story",
+            "shows",
+            "use",
+            "fits_when",
+            "created_at",
+            "updated_at",
         )
-        return super().create(validated_data)
+        read_only_fields = ("id", "created_at", "updated_at")
+
+    def validate(self, attrs):
+        current = self.instance
+        use = attrs.get("use", current.use if current else Anecdote.Use.vibe)
+        fits_when = attrs.get("fits_when", current.fits_when if current else "")
+        if use == Anecdote.Use.story and not fits_when.strip():
+            raise serializers.ValidationError(
+                {
+                    "fits_when": "A story to tell says when it fits: the employers, sectors "
+                    "or places it opens a letter for."
+                }
+            )
+        if current is None:
+            user = attrs["user"]
+            if Anecdote.objects.filter(user=user).count() >= MAX_ANECDOTES:
+                raise serializers.ValidationError(
+                    f"At most {MAX_ANECDOTES} anecdotes. Delete one first."
+                )
+        return attrs
 
 
 class PortfolioBlockSerializer(serializers.ModelSerializer):
@@ -567,12 +521,11 @@ class CaptchaSerializer(serializers.Serializer):
 
 
 class PortfolioPersonaliseSerializer(CaptchaSerializer):
-    """Input for a questionnaire visit's AI job: a one-tweet query (the questionnaire's own
-    MAX_ANSWER_LEN), at most 10 domain names, and the style axis (the personality tone/focus
-    vocab)."""
+    """Input for a questionnaire visit's AI job: a one-tweet query (MAX_QUERY_LEN), at most 10
+    domain names, and the style axis (the personality tone/focus vocab)."""
 
     query = serializers.CharField(
-        max_length=MAX_ANSWER_LEN, required=False, allow_blank=True
+        max_length=MAX_QUERY_LEN, required=False, allow_blank=True
     )
     domains = serializers.ListField(
         child=serializers.CharField(max_length=100), required=False, max_length=10

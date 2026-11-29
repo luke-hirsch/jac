@@ -42,8 +42,8 @@ from jac.models import (
 from jac.register import register_leaks, resolve_address_form
 from jac.style import style_checks, style_rules, style_warnings
 from spa.models import (
+    Anecdote,
     PersonalityProfile,
-    PersonalityQuestion,
     PortfolioBlock,
     PortfolioLink,
 )
@@ -240,8 +240,7 @@ def career_payload(user) -> dict:
     prefetch_related_objects(cv.entries["certifications"], "domains")
     profile = getattr(user, "profile", None)
     personality = PersonalityProfile.objects.filter(user=user).first()
-    labels = {q.slug: q.prompt for q in PersonalityQuestion.objects.for_user(user)}
-    answers = (personality.answers or {}) if personality else {}
+    stories = Anecdote.objects.filter(user=user, use=Anecdote.Use.story)
     return {
         "generated_at": timezone.now().isoformat(timespec="seconds"),
         "candidate": {
@@ -258,10 +257,18 @@ def career_payload(user) -> dict:
             "style_rules": style_rules(personality),
             "style_checks": style_checks(personality),
         },
-        "personality": [
-            {"question": labels.get(slug, slug), "answer": text}
-            for slug, text in answers.items()
-            if (text or "").strip()
+        # Who the user is, without facts; and the stories they cleared for telling, each with
+        # when it fits. Vibe-only anecdotes stay out: only `get_personality` shows them.
+        "personality": (personality.dossier if personality else "") or "",
+        "anecdotes": [
+            {
+                "id": anecdote_id(a),
+                "title": a.title,
+                "story": a.story,
+                "shows": a.shows,
+                "fits_when": a.fits_when,
+            }
+            for a in stories
         ],
         "writing_sample": (personality.writing_sample if personality else "") or "",
         "highest_degree": cv.highest_degree_id(),
@@ -278,6 +285,38 @@ def career_payload(user) -> dict:
 
 def application_url(application: JobApplication) -> str:
     return f"{settings.FRONTEND_URL}/applications/{application.pk}"
+
+
+def personality_url() -> str:
+    return f"{settings.FRONTEND_URL}/account/personality"
+
+
+def anecdote_id(anecdote: Anecdote) -> str:
+    return f"anecdote:{anecdote.pk}"
+
+
+def anecdote_payload(anecdote: Anecdote) -> dict:
+    """One anecdote as `get_personality` shows it and `save_anecdote` answers with."""
+    return {
+        "id": anecdote_id(anecdote),
+        "title": anecdote.title,
+        "story": anecdote.story,
+        "shows": anecdote.shows,
+        "use": anecdote.use,
+        "fits_when": anecdote.fits_when,
+        "updated_at": anecdote.updated_at.isoformat(timespec="seconds"),
+    }
+
+
+def personality_payload(user) -> dict:
+    """What `get_personality` shows: every anecdote, vibe-only ones too, and the dossier."""
+    profile = PersonalityProfile.objects.filter(user=user).first()
+    return {
+        "dossier": (profile.dossier if profile else "") or "",
+        "dossier_stale": profile.dossier_stale() if profile else False,
+        "anecdotes": [anecdote_payload(a) for a in Anecdote.objects.filter(user=user)],
+        "url": personality_url(),
+    }
 
 
 def application_summary(application: JobApplication) -> dict:

@@ -2,24 +2,35 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { runAiJob, type AiJob } from "./jobs";
 
-/** `/api/spa/personality/` — the questionnaire the personal paragraph grounds "you" in. */
-export type PersonalityQuestion = {
-  pk: number;
-  slug: string;
-  prompt: string;
-  editable: boolean;
+/** `/api/spa/personality/anecdotes/`: a story from the user's life, in their words. Its facts
+ *  live in `story` only; `shows` is what it says about them, without facts. `vibe` stories are
+ *  never told in a letter; a `story` may be, where `fits_when` matches the posting. */
+export type AnecdoteUse = "vibe" | "story";
+export type Anecdote = {
+  id: number;
+  title: string;
+  story: string;
+  shows: string;
+  use: AnecdoteUse;
+  fits_when: string;
+  created_at: string;
+  updated_at: string;
 };
+export type AnecdoteInput = Pick<
+  Anecdote,
+  "title" | "story" | "shows" | "use" | "fits_when"
+>;
 
 export type LetterTone = "personal" | "neutral" | "formal";
 export type LetterFocus = "soft_skill" | "balanced" | "technical";
 
+/** `/api/spa/personality/`: who the user is (the dossier, without facts) and the letter defaults. */
 export type PersonalityRow = {
   id: number;
-  answers: Record<string, string>;
   dossier: string;
-  questions: PersonalityQuestion[];
-  answers_updated_at: string | null;
-  dossier_built_at: string | null;
+  dossier_updated_at: string | null;
+  /** An anecdote says more than the dossier: one changed after it, or there is none yet. */
+  dossier_stale: boolean;
   letter_tone: LetterTone;
   letter_focus: LetterFocus;
   /** One rule per line: every letter writer follows them, jac's own and Claude's. */
@@ -50,74 +61,55 @@ export const FOCUS_OPTIONS: { value: LetterFocus; label: string }[] = [
 const URL = "/api/spa/personality/";
 const KEY = ["personality"];
 
-/** Mirrors the serializer's per-answer cap (spa/personality_questions.py). */
-export const MAX_ANSWER_LEN = 280;
-/** Mirrors the CRUD serializer's validate_prompt (spa/serializers.py). */
-export const MAX_QUESTION_LEN = 280;
+export const USE_OPTIONS: { value: AnecdoteUse; label: string }[] = [
+  { value: "vibe", label: "Vibe only: never told, only what it shows" },
+  { value: "story", label: "Story: may open a letter where it fits" },
+];
+
 /** Mirrors PersonalityProfile.style_rules' max_length (spa/models.py). */
 export const MAX_STYLE_RULES_LEN = 2000;
+/** Mirrors spa/models.py: the dossier and an anecdote's fields. */
+export const MAX_DOSSIER_LEN = 2000;
+export const MAX_ANECDOTE_TITLE_LEN = 120;
+export const MAX_STORY_LEN = 3000;
+export const MAX_SHOWS_LEN = 500;
+export const MAX_FITS_WHEN_LEN = 500;
 
-/** Add-a-question input validation — mirror of the serializer. Error string or null. */
-export function validateQuestionPrompt(prompt: string): string | null {
-  const text = prompt.trim();
-  if (!text) return "A question needs a prompt.";
-  if (text.length > MAX_QUESTION_LEN)
-    return `Keep it under ${MAX_QUESTION_LEN} characters.`;
-  return null;
-}
 /* ---------- pure helpers (unit-tested) ---------- */
 
-/** Trim + drop blanks — exactly what the backend will store from a PATCH. */
-export function cleanAnswers(
-  draft: Record<string, string>,
-): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const [id, text] of Object.entries(draft)) {
-    const t = (text ?? "").trim();
-    if (t) out[id] = t;
-  }
-  return out;
+export function emptyAnecdote(): AnecdoteInput {
+  return { title: "", story: "", shows: "", use: "vibe", fits_when: "" };
 }
 
-export function answeredCount(answers: Record<string, string>): number {
-  return Object.keys(cleanAnswers(answers)).length;
+/** Mirror of AnecdoteSerializer: an error per field, {} when it saves. */
+export function validateAnecdote(
+  draft: AnecdoteInput,
+): Partial<Record<keyof AnecdoteInput, string>> {
+  const errors: Partial<Record<keyof AnecdoteInput, string>> = {};
+  const caps: [keyof AnecdoteInput, number][] = [
+    ["title", MAX_ANECDOTE_TITLE_LEN],
+    ["story", MAX_STORY_LEN],
+    ["shows", MAX_SHOWS_LEN],
+    ["fits_when", MAX_FITS_WHEN_LEN],
+  ];
+  if (!draft.title.trim()) errors.title = "It needs a title.";
+  if (!draft.story.trim()) errors.story = "It needs the story.";
+  if (draft.use === "story" && !draft.fits_when.trim())
+    errors.fits_when =
+      "A story to tell says when it fits: the employers, sectors or places it opens a letter for.";
+  for (const [field, cap] of caps)
+    if (draft[field].trim().length > cap)
+      errors[field] = `Keep it under ${cap} characters.`;
+  return errors;
 }
 
-/** Ids whose draft answer exceeds the cap — save stays disabled while non-empty. */
-export function overlongAnswers(draft: Record<string, string>): string[] {
-  return Object.entries(draft)
-    .filter(([, text]) => (text ?? "").trim().length > MAX_ANSWER_LEN)
-    .map(([id]) => id);
-}
-
-/** True when saving would change what the server stores (blank edits don't count). */
-export function answersDirty(
-  saved: Record<string, string>,
-  draft: Record<string, string>,
-): boolean {
-  const a = cleanAnswers(saved);
-  const b = cleanAnswers(draft);
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-  for (const k of keys) if (a[k] !== b[k]) return true;
-  return false;
-}
-
-/** Dossier freshness, mirroring PersonalityProfile.dossier_stale server-side.
- *  "stale" is informational — generation rebuilds via ensure_dossier on its own. */
+/** Mirrors PersonalityProfile.dossier_stale: "none" without a dossier and nothing to write it
+ *  from, "stale" when an anecdote says more than it, "fresh" otherwise. */
 export function dossierState(
-  row: Pick<
-    PersonalityRow,
-    "answers" | "dossier" | "answers_updated_at" | "dossier_built_at"
-  >,
+  row: Pick<PersonalityRow, "dossier" | "dossier_stale">,
 ): "none" | "stale" | "fresh" {
-  if (answeredCount(row.answers) === 0) return "none"; // nothing to distil
-  if (!row.dossier || !row.dossier_built_at) return "stale";
-  if (
-    row.answers_updated_at &&
-    Date.parse(row.answers_updated_at) > Date.parse(row.dossier_built_at)
-  )
-    return "stale";
-  return "fresh";
+  if (row.dossier_stale) return "stale";
+  return row.dossier.trim() ? "fresh" : "none";
 }
 
 /** Style-dossier freshness — mirrors PersonalityProfile.style_stale server-side.
@@ -143,10 +135,10 @@ export function personalityHint(
   row: PersonalityRow | undefined,
 ): string | null {
   if (!capable || !row) return null;
-  if (answeredCount(row.answers) > 0) return null;
+  if (row.dossier.trim()) return null;
   return (
-    "No personality answers yet — the letter can't reflect who you are. " +
-    "Fill the questionnaire under Account → Personality."
+    "No personality yet: the letter can't reflect who you are. Add a few anecdotes " +
+    "under Account → Personality, and write the description from them."
   );
 }
 
@@ -160,21 +152,9 @@ export function usePersonality(enabled = true) {
   });
 }
 
-export function useUpdateAnswers() {
-  const qc = useQueryClient();
-  return useMutation({
-    // PATCH replaces the whole answers dict — always send the full cleaned draft.
-    mutationFn: (answers: Record<string, string>) =>
-      api<PersonalityRow>(URL, {
-        method: "PATCH",
-        body: JSON.stringify({ answers }),
-      }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
-  });
-}
-
 export type LetterSettings = Pick<
   PersonalityRow,
+  | "dossier"
   | "letter_tone"
   | "letter_focus"
   | "style_rules"
@@ -226,25 +206,34 @@ export function useRebuildStyleDossier() {
   });
 }
 
-const QUESTIONS_URL = "/api/spa/personality/questions/";
+const ANECDOTES_URL = "/api/spa/personality/anecdotes/";
+const ANECDOTES_KEY = ["personality", "anecdotes"];
 
-export function useCreateQuestion() {
+export function useAnecdotes() {
+  return useQuery({
+    queryKey: ANECDOTES_KEY,
+    queryFn: () => api<Anecdote[]>(ANECDOTES_URL),
+  });
+}
+
+/** Create (no id) or change one. Both refresh the profile too: its `dossier_stale` moves. */
+export function useSaveAnecdote() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (prompt: string) =>
-      api<PersonalityQuestion>(QUESTIONS_URL, {
-        method: "POST",
-        body: JSON.stringify({ prompt }),
+    mutationFn: ({ id, ...input }: AnecdoteInput & { id?: number }) =>
+      api<Anecdote>(id ? `${ANECDOTES_URL}${id}/` : ANECDOTES_URL, {
+        method: id ? "PATCH" : "POST",
+        body: JSON.stringify(input),
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
 }
 
-export function useDeleteQuestion() {
+export function useDeleteAnecdote() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (pk: number) =>
-      api<void>(`${QUESTIONS_URL}${pk}/`, { method: "DELETE" }),
+    mutationFn: (id: number) =>
+      api<void>(`${ANECDOTES_URL}${id}/`, { method: "DELETE" }),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
 }

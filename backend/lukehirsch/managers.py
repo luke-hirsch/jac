@@ -2,7 +2,7 @@
 
 `SystemScopedManager` backs the "system defaults + per-user rows" pattern: rows owned by
 the ``settings.SYSTEM_USER_USERNAME`` sentinel are read-only defaults visible to everyone
-(``jac.Domain``, ``jac.ApplicationLayout``, ``spa.PersonalityQuestion``); every other row
+(``jac.Domain``, ``jac.ApplicationLayout``, ``llm_connector.LLMConfig``); every other row
 is private to its owner. It lives here — the config package that already holds shared
 middleware/permissions — rather than in an app, so both ``jac`` and ``spa`` can share it
 without an app-to-app import (``jac`` already depends on ``spa`` at runtime; a back-edge

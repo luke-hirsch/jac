@@ -206,11 +206,9 @@ class CoverLetter:
         title = getattr(self.job_posting, "title", "") or ""
 
         profile = self._profile()
-        personality = (
-            profile.ensure_dossier(executor=self.executor)
-            if profile and profile.has_answers()
-            else ""
-        )
+        # The dossier as stored: written by the user, by Claude or by jac's rebuild, never
+        # distilled during a run.
+        personality = ((profile.dossier if profile else "") or "").strip()
         style = (
             profile.ensure_style_dossier(executor=self.executor)
             if profile and profile.has_sample()
@@ -257,7 +255,7 @@ class CoverLetter:
         if weave_failed:
             body = LETTER_STUB
 
-        sources = self._sources(cv_facts, personality, research["dossier"])
+        sources = self._sources(cv_facts, research["dossier"])
         grounding = self._grounding(body, sources, weave_failed)
         body, grounding = self._repair(
             body,
@@ -347,13 +345,12 @@ class CoverLetter:
             return ""
         return "\n".join(f"- {e['text']}" for e in entries if e.get("text"))
 
-    def _sources(self, cv_facts: str, personality: str, company_dossier: str) -> str:
-        """The grounding audit's source-of-truth blob: CV facts + personality + research. STYLE and
-        the posting are deliberately excluded (voice is not fact; the posting is the fabrication
-        vector)."""
+    def _sources(self, cv_facts: str, company_dossier: str) -> str:
+        """The grounding audit's source-of-truth blob: CV facts + research. The personality,
+        STYLE and the posting are deliberately excluded: the personality describes, it never
+        backs a fact (a fact that came from it gets flagged); voice is not fact; the posting is
+        the fabrication vector."""
         parts = [f"CV FACTS:\n{cv_facts}"]
-        if personality:
-            parts.append(f"PERSONALITY:\n{personality}")
         if company_dossier:
             parts.append(f"RESEARCH:\n{company_dossier}")
         return "\n\n".join(parts)

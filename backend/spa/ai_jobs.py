@@ -8,7 +8,8 @@ from django.conf import settings
 from llm_connector.base import LLMTransportError, LLMUnavailable
 from llm_connector.conf import resolve_executor
 from llm_connector.jobs import ai_job, publish_partial
-from spa.models import PersonalityProfile
+from spa.distill import PersonalityDistiller
+from spa.models import PersonalityProfile, anecdote_shows
 from spa.portfolio import build_intro, rank_for_query
 
 logger = logging.getLogger(__name__)
@@ -22,9 +23,14 @@ def _executor(job):
 
 @ai_job("personality_dossier")
 def personality_dossier(job) -> dict:
-    profile = PersonalityProfile.objects.get(user=job.user)
-    profile.dossier_built_at = None  # force ensure_dossier to re-distil
-    return {"dossier": profile.ensure_dossier(_executor(job))}
+    """Write the dossier from what the anecdotes show. An empty answer keeps the one there was:
+    `dossier` comes back "" and the page says nothing was written."""
+    text = PersonalityDistiller(
+        anecdote_shows(job.user), executor=_executor(job)
+    ).distill()
+    if text:
+        PersonalityProfile.objects.get(user=job.user).write_dossier(text)
+    return {"dossier": text}
 
 
 @ai_job("style_dossier")

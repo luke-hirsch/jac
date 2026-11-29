@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 def _parse_unsupported(raw: str, count_re, claim_re) -> dict:
     """Parse a line-format faithfulness audit into {'count': int | None, 'claims': [str]}.
 
-    Shared by FaithfulnessCheck (snippets) and ParagraphGroundingCheck (research + personality).
+    Used by FaithfulnessCheck (the CV facts + any company research).
     Honesty rule: listed claim lines win (trust their length over the declared n); only an explicit
     'UNSUPPORTED 0' is a clean verdict; anything unreadable -> count=None ('not checked'), never 0.
     """
@@ -613,8 +613,8 @@ class CoverLetterWriter:
 
 class FaithfulnessCheck:
     """Grounding auditor for a generated cover-letter body: reads the body plus the SOURCES it was
-    written from (the tailored CV facts + personality dossier + any company research) and lists
-    every claim the sources do not support. The posting is deliberately NOT a source — a requirement
+    written from (the tailored CV facts + any company research) and lists every claim the sources
+    do not support. The personality is not a source: it describes, it backs no fact. The posting is deliberately NOT a source — a requirement
     in a posting must never be treated as a fact about the candidate.
 
     Line-format I/O (never JSON — see [[no-json-llm-io]]): 'UNSUPPORTED <n>' anchors the count, each
@@ -626,8 +626,8 @@ class FaithfulnessCheck:
         "You are fact-checking a COVER LETTER BODY against the SOURCES it was written from.\n"
         "The sources are the ONLY permitted basis for factual claims about the candidate or the "
         "company — skills, employers, titles, numbers, dates, achievements, company facts. A claim "
-        "is UNSUPPORTED if the sources do not state or clearly imply it. A personality trait rendered "
-        "as a professional strength is supported by the trait — reframing is not fabrication.\n"
+        "is UNSUPPORTED if the sources do not state or clearly imply it. Traits, values, motivations "
+        "and working style are not checkable facts: do not flag them.\n"
         "List every unsupported factual claim in the letter body.\n"
         "Reply in this EXACT line format, nothing else:\n"
         "  - first line: 'UNSUPPORTED <n>' — the number of unsupported claims (0 if none);\n"

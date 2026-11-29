@@ -16,11 +16,9 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
-from lukehirsch.managers import SystemScopedManager
 from lukehirsch.storage import PrivateStorage
 from spa.blocks import clean_block_data, missing_fields
 from spa.distill import StyleDistiller
-from spa.personality_questions import MAX_ANSWER_LEN
 
 
 def _avatar_path(instance, filename):
@@ -149,12 +147,65 @@ DEFAULT_STYLE_RULES = (
     f"{OPENING_RULE}\n{FIT_RULE}"
 )
 MAX_STYLE_RULES_LEN = 2000  # they land in every letter prompt
+MAX_DOSSIER_LEN = 2000  # so does the dossier
+
+# An anecdote's fields. The story can run long: it's the user's own telling, read by Claude when
+# a posting matches. What it shows is a line or two.
+MAX_ANECDOTES = 50
+MAX_ANECDOTE_TITLE_LEN = 120
+MAX_STORY_LEN = 3000
+MAX_SHOWS_LEN = 500
+MAX_FITS_WHEN_LEN = 500
+
+
+class Anecdote(models.Model):
+    """A story from the user's life, in their words: an anchor for a personal touch.
+
+    The facts live in `story` and nowhere else. `shows` is what the story says about the user
+    without any of its facts (values, how they work, what drives them); the personality dossier is
+    written from those lines alone. `use` says whether the story itself may ever reach a letter:
+    `vibe` (the default) never does, only what it shows; `story` may open a letter for a posting
+    that matches `fits_when`. Claude proposes the split when it saves one, the user confirms it
+    (`rules/personality.md`)."""
+
+    class Use(models.TextChoices):
+        vibe = "vibe", _("Vibe only")
+        story = "story", _("Story")
+
+    user = models.ForeignKey(
+        "auth.User", on_delete=models.CASCADE, related_name="anecdotes"
+    )
+    title = models.CharField(max_length=MAX_ANECDOTE_TITLE_LEN)
+    story = models.TextField(max_length=MAX_STORY_LEN)
+    shows = models.TextField(blank=True, max_length=MAX_SHOWS_LEN)
+    use = models.CharField(
+        max_length=8, choices=Use.choices, default=Use.vibe, db_default=Use.vibe
+    )
+    fits_when = models.TextField(blank=True, max_length=MAX_FITS_WHEN_LEN)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+
+    def __str__(self):
+        return self.title
+
+
+def anecdote_shows(user) -> list[str]:
+    """What the user's anecdotes show: the only thing the dossier is written from."""
+    return list(
+        Anecdote.objects.filter(user=user)
+        .exclude(shows="")
+        .values_list("shows", flat=True)
+    )
 
 
 class PersonalityProfile(models.Model):
-    """Per-user personality questionnaire + cached LLM-distilled dossier, the letter tone×focus
+    """Per-user personality: the dossier (who the user is, without facts), the letter tone×focus
     default, the user's writing rules, and a cached writing-style dossier distilled from a pasted
-    sample. All of it feeds the JAC cover-letter writer (and, later, the portfolio)."""
+    sample. All of it feeds the letter writers, jac's own and Claude's. The stories behind the
+    dossier are the user's `anecdotes`."""
 
     class Tone(models.TextChoices):
         personal = "personal", _("Personal")
@@ -169,10 +220,10 @@ class PersonalityProfile(models.Model):
     user = models.OneToOneField(
         "auth.User", on_delete=models.CASCADE, related_name="personality"
     )
-    answers = models.JSONField(default=dict, blank=True)  # {question_id: text}
-    dossier = models.TextField(blank=True)  # distilled, cached
-    answers_updated_at = models.DateTimeField(null=True, blank=True)
-    dossier_built_at = models.DateTimeField(null=True, blank=True)
+    # Who the user is, without a single fact: written by Claude through the connector, by the
+    # user, or by jac from what the anecdotes show. Never a source of facts for a letter.
+    dossier = models.TextField(blank=True, max_length=MAX_DOSSIER_LEN)
+    dossier_updated_at = models.DateTimeField(null=True, blank=True)
 
     # letter paramters
     letter_tone = models.CharField(
@@ -207,36 +258,18 @@ class PersonalityProfile(models.Model):
     def __str__(self):
         return f"Personality({self.user})"
 
-    def has_answers(self) -> bool:
-        return any((self.answers or {}).values())
-
     def dossier_stale(self) -> bool:
-        if self.dossier_built_at is None:
-            return True
-        return bool(
-            self.answers_updated_at and self.answers_updated_at > self.dossier_built_at
-        )
+        """Whether an anecdote says more than the dossier: one that shows something while there
+        is none, or one changed after it was written."""
+        anecdotes = Anecdote.objects.filter(user_id=self.user_id)
+        if self.dossier_updated_at is None:
+            return anecdotes.exclude(shows="").exists()
+        return anecdotes.filter(updated_at__gt=self.dossier_updated_at).exists()
 
-    def ensure_dossier(self, executor) -> str:
-        """Return the dossier, distilling (1 LLM call) if missing or stale. '' if no answers."""
-        if not self.has_answers():
-            return ""
-        if self.dossier and not self.dossier_stale():
-            return self.dossier
-        from spa.distill import PersonalityDistiller
-
-        labels = {
-            q.slug: q.prompt
-            for q in PersonalityQuestion.objects.for_user(self.user)  # type: ignore
-        }
-        text = PersonalityDistiller(
-            self.answers, labels=labels, executor=executor
-        ).distill()
-        if text:
-            self.dossier = text
-            self.dossier_built_at = timezone.now()
-            self.save(update_fields=["dossier", "dossier_built_at", "updated_at"])
-        return self.dossier or ""
+    def write_dossier(self, text: str) -> None:
+        self.dossier = text
+        self.dossier_updated_at = timezone.now()
+        self.save(update_fields=["dossier", "dossier_updated_at", "updated_at"])
 
     # --- writing-style cache (mirror of the dossier cache above) --------------------------
 
@@ -263,36 +296,6 @@ class PersonalityProfile(models.Model):
             self.style_built_at = timezone.now()
             self.save(update_fields=["style_dossier", "style_built_at", "updated_at"])
         return self.style_dossier or ""
-
-
-class PersonalityQuestion(models.Model):
-    """A questionnaire prompt. Rows owned by the ``settings.SYSTEM_USER_USERNAME`` user are
-    the shared defaults every user answers (seeded by ``seed_system_defaults``); a user's own
-    rows are private questions they add on top — same read-only-defaults pattern as
-    ``jac.Domain``. ``slug`` is the stable key the answer is stored under in
-    ``PersonalityProfile.answers``, so editing a prompt never orphans its answer.
-    """
-
-    user = models.ForeignKey(
-        "auth.User", on_delete=models.CASCADE, related_name="personality_questions"
-    )
-    slug = models.SlugField(max_length=50)
-    prompt = models.CharField(max_length=MAX_ANSWER_LEN)
-    order = models.PositiveIntegerField(default=0)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    objects = SystemScopedManager()
-
-    class Meta:
-        ordering = ["order", "id"]
-        constraints = [
-            models.UniqueConstraint(
-                "user", "slug", name="unique_question_slug_per_user"
-            )
-        ]
-
-    def __str__(self):
-        return self.prompt
 
 
 class PortfolioBlock(models.Model):
