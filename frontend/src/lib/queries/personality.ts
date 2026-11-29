@@ -27,6 +27,8 @@ export type PersonalityRow = {
   /** jac's own checks behind the rules: a slip comes back as a warning. */
   style_no_dashes: boolean;
   style_no_antithesis: boolean;
+  style_candidate_first: boolean;
+  style_no_fit_claims: boolean;
   writing_sample: string;
   style_dossier: string;
   sample_updated_at: string | null;
@@ -178,6 +180,8 @@ export type LetterSettings = Pick<
   | "style_rules"
   | "style_no_dashes"
   | "style_no_antithesis"
+  | "style_candidate_first"
+  | "style_no_fit_claims"
   | "writing_sample"
 >;
 

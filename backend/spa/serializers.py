@@ -190,6 +190,8 @@ class PersonalityProfileSerializer(serializers.ModelSerializer):
             "style_rules",
             "style_no_dashes",
             "style_no_antithesis",
+            "style_candidate_first",
+            "style_no_fit_claims",
             "writing_sample",
             "style_dossier",
             "sample_updated_at",

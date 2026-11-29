@@ -128,12 +128,25 @@ class UserProfile(models.Model):
         return f"Profile({self.user})"
 
 
-# The writing rules every account starts with; the migration that added them gave existing
-# accounts the same two.
+# The writing rules every account starts with; the migrations that added them gave existing
+# accounts the same ones (spa.0002 the first two, spa.0006 the opening and the fit claims).
+OPENING_RULE = (
+    "Open with the candidate's own story: a concrete experience, moment or genuine motivation, "
+    "told plainly, and only then the link to the organisation. Never a thesis that restates "
+    "the posting's requirements, and never a paraphrase of the posting or the company "
+    "(DE: 'Sie suchen …', 'Ihr Unternehmen …', 'Mit großem Interesse …'; "
+    "EN: 'You are looking for …')."
+)
+FIT_RULE = (
+    "Let the evidence speak: no sentence that tells the reader the candidate matches the role "
+    "(DE: 'Genau diese Mischung beschreibt eure Stelle', 'Das ist genau das, was ihr sucht'; "
+    "EN: 'That's exactly what you're looking for')."
+)
 DEFAULT_STYLE_RULES = (
     "No em or en dashes as punctuation. Use commas, colons, full stops or parentheses.\n"
     "No 'not X but Y' antithesis constructions (DE: 'nicht nur … sondern', "
-    "'kein … sondern'), and no other recognisable AI writing tics."
+    "'kein … sondern'), and no other recognisable AI writing tics.\n"
+    f"{OPENING_RULE}\n{FIT_RULE}"
 )
 MAX_STYLE_RULES_LEN = 2000  # they land in every letter prompt
 
@@ -169,7 +182,7 @@ class PersonalityProfile(models.Model):
         max_length=16, choices=Focus.choices, default=Focus.balanced
     )
     # Writing rules, one per line: every letter writer follows them (jac's own and Claude's).
-    # The two toggles turn jac's own checks on (jac/style.py), which flag a slip as a warning.
+    # The four toggles turn jac's own checks on (jac/style.py), which flag a slip as a warning.
     # db_default as well: the columns keep their defaults in the database, so code that doesn't
     # know them (the previous image after a rollback, another branch on a laptop) can still
     # create a profile, and with it an account.
@@ -181,6 +194,8 @@ class PersonalityProfile(models.Model):
     )
     style_no_dashes = models.BooleanField(default=True, db_default=True)
     style_no_antithesis = models.BooleanField(default=True, db_default=True)
+    style_candidate_first = models.BooleanField(default=True, db_default=True)
+    style_no_fit_claims = models.BooleanField(default=True, db_default=True)
     # writing style probe
     writing_sample = models.TextField(blank=True)
     style_dossier = models.TextField(blank=True)  # ai destill

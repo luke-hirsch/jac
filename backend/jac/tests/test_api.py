@@ -5108,14 +5108,23 @@ class McpToolTests(_McpCase):
         data, _ = self._call("get_career")
         self.assertEqual(
             data["career"]["letter_defaults"]["style_checks"],
-            ["no_dashes", "no_antithesis"],
+            ["no_dashes", "no_antithesis", "candidate_first", "no_fit_claims"],
         )
         self.user.personality.style_no_dashes = False
+        self.user.personality.style_candidate_first = False
         self.user.personality.save()
         data, _ = self._call("get_career")
         self.assertEqual(
-            data["career"]["letter_defaults"]["style_checks"], ["no_antithesis"]
+            data["career"]["letter_defaults"]["style_checks"],
+            ["no_antithesis", "no_fit_claims"],
         )
+
+    def test_get_career_rules_open_the_letter_with_the_candidates_story(self):
+        data, _ = self._call("get_career")
+        self.assertIn("**Open with the candidate's own story.**", data["rules"])
+        self.assertIn('Starting with "ich" is not enough', data["rules"])
+        self.assertIn("never open by", data["rules"])
+        self.assertIn("**Let the evidence speak.**", data["rules"])
 
     def test_get_career_review_hands_over_its_rules(self):
         data, is_error = self._call("get_career_review")
@@ -5141,6 +5150,26 @@ class McpToolTests(_McpCase):
         self.assertIn("no_antithesis", body_antithesis)
         self.assertIn("nicht nur Code, sondern auch Tests", body_antithesis)
         self.assertIn("The closing", closing_dash)
+
+    def test_save_application_warns_about_a_mirrored_opening(self):
+        body = "Sie suchen eine Entwicklerin, die anpackt. " + _letter(180)
+        payload = self._payload(
+            letter={"body": body, "tone": "formal", "closing": "Ihr Alice Muster"}
+        )
+        data, is_error = self._call("save_application", payload)
+        self.assertFalse(is_error, data)
+        (opening,) = [w for w in data["warnings"] if "candidate_first" in w]
+        self.assertIn("The body", opening)
+        self.assertIn('"Sie suchen eine Entwicklerin, die anpackt."', opening)
+
+    def test_save_application_warns_about_a_fit_claim(self):
+        body = _letter(180) + ". Genau diese Mischung beschreibt Ihre Stelle."
+        payload = self._payload(letter={"body": body, "tone": "formal"})
+        data, is_error = self._call("save_application", payload)
+        self.assertFalse(is_error, data)
+        (fit,) = [w for w in data["warnings"] if "no_fit_claims" in w]
+        self.assertIn("The body", fit)
+        self.assertIn('"Genau diese Mischung beschreibt Ihre Stelle."', fit)
 
     def test_save_application_refusals_come_back_as_tool_errors(self):
         for args in (

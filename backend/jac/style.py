@@ -1,9 +1,11 @@
-"""The user's writing rules, and the two jac checks behind them.
+"""The user's writing rules, and the four jac checks behind them.
 
 The rules are free text, one per line (`PersonalityProfile.style_rules`): every letter writer
-follows them, jac's own and Claude's. Two of them jac can also check, each behind its own toggle:
-no dash as punctuation, and no "not X but Y" antithesis. Deliberately regex, like jac.register:
-the check that catches a slip has to be cheaper and more reliable than the model that slipped.
+follows them, jac's own and Claude's. Four of them jac can also check, each behind its own
+toggle: no dash as punctuation, no "not X but Y" antithesis, a body that opens with the
+candidate instead of the posting, and no sentence that tells the reader the candidate fits.
+Deliberately regex, like jac.register: the check that catches a slip has to be cheaper and more
+reliable than the model that slipped.
 
 A finding is a warning, never a rewrite: every hit is quoted, so the user (or Claude) decides.
 
@@ -19,12 +21,18 @@ from spa.models import DEFAULT_STYLE_RULES
 
 NO_DASHES = "no_dashes"
 NO_ANTITHESIS = "no_antithesis"
+CANDIDATE_FIRST = "candidate_first"
+NO_FIT_CLAIMS = "no_fit_claims"
 # Each one is a toggle on the profile, `style_<name>`.
-CHECKS = (NO_DASHES, NO_ANTITHESIS)
+CHECKS = (NO_DASHES, NO_ANTITHESIS, CANDIDATE_FIRST, NO_FIT_CLAIMS)
+# Only the body has an opening: a German closing opens with "Ihr" ("Ihr Max Muster").
+_BODY_ONLY = frozenset({CANDIDATE_FIRST})
 
 _RULE = {
     NO_DASHES: "no em or en dashes as punctuation",
     NO_ANTITHESIS: "no 'not X but Y' antithesis",
+    CANDIDATE_FIRST: "open with the candidate, not the company or the posting",
+    NO_FIT_CLAIMS: "no sentence telling the reader the candidate fits the role",
 }
 # The parts of a letter a check reads, as a warning names them.
 _PART = {
@@ -52,6 +60,81 @@ _ANTITHESES = tuple(
         r"\bnot\s+(?:just|only|merely)\b.*?\bbut\b",
         r"\b(?:isn['’]t|is\s+not|(?:it|this|that)['’]s\s+not)\b.*?(?:[,;:—–]|\s-\s)\s*it['’]s\b",
         r"\bnot\s+an?\b.*?\bbut\s+an?\b",
+    )
+)
+
+# The first sentence opens with the company or the posting instead of the candidate. Matched at
+# the sentence's start (`match`), so the same words later in the letter are fine, and so is a
+# first sentence that opens with the candidate and turns to the company after. "Als …" isn't on
+# the list: it opens with the candidate ("Als Backend-Entwickler mit …") as often as with the
+# company ("Als führender Anbieter …").
+_READER = r"(?:ihr|ihre[mnrs]?|euer|eure[mnrs]?|dein|deine[mnrs]?|your)"
+_MIRRORED_OPENINGS = tuple(
+    re.compile(p, re.IGNORECASE)
+    for p in (
+        # The reader as the first word: "Sie suchen", "Ihr Team", "Euer Produkt", "You're …".
+        (
+            r"(?:sie|du|ihr|ihre[mnrs]?|ihnen|euer|eure[mnrs]?|euch|dein|deine[mnrs]?|dich|dir"
+            r"|you(?:rs?|['’](?:re|ve|ll|d))?)\b"
+        ),
+        # The reader's own thing behind a preposition: "In Ihrer Anzeige", "With your team".
+        (
+            r"(?:in|im|mit|aus|auf|bei|über|nach|zu|für|durch|von|dank"
+            rf"|as|on|at|from|with|through|after|for|about|like|reading)\s+{_READER}\b"
+        ),
+        # Within the first seven words, the company's search or the ad itself: "Die Beispiel
+        # GmbH sucht", "Acme is hiring", "Ich bin über LinkedIn auf Ihre Stellenanzeige …", "I
+        # came across the job posting". Some words stay off because they can be the
+        # candidate's own work: "suchte" (an old team), "suchen" ("Kunden, die eine Lösung
+        # suchen, habe ich beraten"; "Sie suchen" is the first rule), a bare "Ausschreibung" (a
+        # tender) or "Posting" (social media).
+        (
+            r"(?:\S+\s+){0,6}?(?:(?:sucht"
+            r"|(?:is|are)\s+(?:looking|hiring|seeking|searching)|seeks)\b"
+            r"|(?:stellen(?:anzeige|ausschreibung|angebot|beschreibung)|jobanzeige"
+            r"|job\s+(?:posting|ad|advert|advertisement|listing|description|opening)"
+            r"|vacanc(?:y|ies))\w{0,2}\b)"
+        ),
+        # The role itself as the subject: "Die ausgeschriebene Stelle …", "This position …".
+        r"(?:die|diese)\s+(?:ausgeschriebene\s+)?(?:stelle|position|rolle)\b",
+        r"(?:the|this)\s+(?:advertised\s+)?(?:role|position|vacancy|opening|posting)\b",
+        # Lines that only announce the application.
+        (
+            r"mit\s+(?:großem|grossem|großer|grosser|besonderem|viel|regem|hohem|starkem)"
+            r"\s+interesse\b"
+        ),
+        r"hiermit\b",
+        r"(?:gerne?\s+|ich\s+)?bewerbe\s+(?:ich\s+)?mich\b",
+        r"ich\s+möchte\s+mich\b.*?\bbewerben\b",
+        r"with\s+(?:great|keen|much|genuine|considerable|particular|real|huge)\s+interest\b",
+        r"i\s*(?:am|['’]m)\s+(?:writing|applying|reaching\s+out)\b",
+        r"i\s*(?:am|['’]m)\s+\w+\s+to\s+apply\b",
+        r"i\s+(?:would\s+like|wish|want)\s+to\s+(?:apply|express)\b",
+        r"i\s+(?:recently\s+)?(?:came\s+across|noticed|(?:saw|read|found)\s+(?:your|the))\b",
+        r"please\s+accept\b",
+    )
+)
+_OPENING_WORDS = 8
+
+# A sentence that tells the reader the candidate fits the role, wherever it stands: "Genau diese
+# Mischung beschreibt eure Stelle", "Das ist genau das, was ihr sucht", "That's exactly what
+# you're looking for". Kept to the words that make the claim. A bare "was Sie suchen" stays off:
+# the check can't tell Sie from sie ("zeigen, was sie suchen" can be the candidate's own work).
+_FIT_CLAIMS = tuple(
+    re.compile(p, re.IGNORECASE)
+    for p in (
+        # "genau das", "genau dies", "genau diese/r/s/n/m"; not "genauso", "ungenau, das",
+        # "genau dann" or "genau dass".
+        r"\bgenau\s+(?:das|dies(?:e[mnrs]?)?)\b",
+        # The candidate's mix "describes" the reader's role: "beschreibt eure Stelle", "beschreiben
+        # Ihre ausgeschriebene Position". A plain "Ihre Anzeige beschreibt ein Team" is about the
+        # ad, not the fit.
+        (
+            rf"\bbeschreib(?:t|en)\s+{_READER}\s+(?:ausgeschriebene\s+)?"
+            r"(?:stelle|position|rolle|stellenanzeige|anzeige|ausschreibung)\b"
+        ),
+        # "exactly what you're looking for", "exactly what your team needs".
+        r"\bexactly\s+what\s+you(?:rs?)?\b",
     )
 )
 
@@ -211,7 +294,40 @@ def antithesis_fragments(text: str) -> list[str]:
     return found
 
 
-_FINDERS = {NO_DASHES: dash_fragments, NO_ANTITHESIS: antithesis_fragments}
+def opening_fragments(text: str) -> list[str]:
+    """The body's first sentence, quoted by its first words, when it opens with the company or
+    the posting instead of the candidate; [] when it doesn't. A slipped salutation ("Sehr
+    geehrte Frau Muster,") is its own line ending in a comma: the opening comes after it."""
+    for sentence in sentences(text):
+        sentence = sentence.strip().lstrip("([{\"'„“‚‘»«")
+        if not sentence or sentence.endswith(","):
+            continue
+        if not any(p.match(sentence) for p in _MIRRORED_OPENINGS):
+            return []
+        words = sentence.split()
+        quote = " ".join(words[:_OPENING_WORDS])
+        return [f"{quote}…" if len(words) > _OPENING_WORDS else quote]
+    return []
+
+
+def fit_claim_fragments(text: str) -> list[str]:
+    """Every sentence that tells the reader the candidate fits the role, quoted whole (shortened
+    when long), deduped, in order."""
+    found: list[str] = []
+    for sentence in sentences(text):
+        if any(p.search(sentence) for p in _FIT_CLAIMS):
+            quote = _shorten(" ".join(sentence.split()))
+            if quote not in found:
+                found.append(quote)
+    return found
+
+
+_FINDERS = {
+    NO_DASHES: dash_fragments,
+    NO_ANTITHESIS: antithesis_fragments,
+    CANDIDATE_FIRST: opening_fragments,
+    NO_FIT_CLAIMS: fit_claim_fragments,
+}
 
 
 def style_warnings(parts: dict[str, str], checks) -> list[str]:
@@ -221,7 +337,7 @@ def style_warnings(parts: dict[str, str], checks) -> list[str]:
     warnings: list[str] = []
     for part, text in parts.items():
         for check in CHECKS:
-            if check not in checks:
+            if check not in checks or (check in _BODY_ONLY and part != "body"):
                 continue
             for fragment in _FINDERS[check](text):
                 # No full stop after the quote: the fragment often ends in its own.

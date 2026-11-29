@@ -1,10 +1,14 @@
 import { describe, it, expect } from "vitest";
 import {
+  CANDIDATE_FIRST,
   CHECKS,
   NO_ANTITHESIS,
   NO_DASHES,
+  NO_FIT_CLAIMS,
   antithesisFragments,
   dashFragments,
+  fitClaimFragments,
+  openingFragments,
   sentences,
   styleChecks,
   styleWarnings,
@@ -12,8 +16,8 @@ import {
 
 /**
  * The editor's copy of `jac/style.py`. The cases mirror `DashCheckTests`,
- * `AntithesisCheckTests` and `StyleWarningTests` in `backend/jac/tests/test_pipeline.py`:
- * keep the two in step.
+ * `AntithesisCheckTests`, `OpeningCheckTests`, `FitClaimCheckTests` and `StyleWarningTests` in
+ * `backend/jac/tests/test_pipeline.py`: keep the two in step.
  */
 
 describe("dashFragments (mirrors DashCheckTests)", () => {
@@ -188,6 +192,143 @@ describe("antithesisFragments (mirrors AntithesisCheckTests)", () => {
   });
 });
 
+describe("openingFragments (mirrors OpeningCheckTests)", () => {
+  it("flags German mirrored openings", () => {
+    for (const text of [
+      "Sie suchen eine erfahrene Backend-Entwicklerin. Ich bringe acht Jahre mit.",
+      "Ihr sucht jemanden, der anpackt.",
+      "Ihre Stellenanzeige hat mich sofort angesprochen.",
+      "Ihr Unternehmen steht für nachhaltige Software.",
+      "Euer Produkt begeistert mich seit Jahren.",
+      "In Ihrer Anzeige auf StepStone beschreiben Sie ein kleines Team.",
+      "Die Beispiel GmbH sucht einen Backend-Entwickler.",
+      "Ich bin über LinkedIn auf Ihre Stellenanzeige gestoßen.",
+      "Die ausgeschriebene Stelle als Teamlead reizt mich.",
+      "Mit großem Interesse habe ich Ihre Ausschreibung gelesen.",
+      "Hiermit bewerbe ich mich um die Stelle als Entwickler.",
+      "Gerne bewerbe ich mich als Data Engineer.",
+      "Ich möchte mich als Data Engineer bei Ihnen bewerben.",
+    ])
+      expect(openingFragments(text), text).toHaveLength(1);
+  });
+
+  it("flags English mirrored openings", () => {
+    for (const text of [
+      "You are looking for a backend engineer, so I'm applying.",
+      "You’re looking for someone who ships.",
+      "Your team builds tools I use every day.",
+      "Acme is hiring a platform engineer.",
+      "The role of Senior Backend Engineer appeals to me.",
+      "With great interest I read your job posting.",
+      "I am writing to apply for the Senior Backend role.",
+      "I'm excited to apply for the data engineer role.",
+      "I came across your posting on LinkedIn.",
+    ])
+      expect(openingFragments(text), text).toHaveLength(1);
+  });
+
+  it("leaves an opening with the candidate alone", () => {
+    for (const text of [
+      "Seit acht Jahren baue ich Backends, die nachts nicht anrufen.",
+      "Als Backend-Entwickler mit acht Jahren Erfahrung weiß ich, was ein Team trägt.",
+      "Ich räume gern auf, in Code und in Prozessen.",
+      "Ich suche eine Stelle, in der ich Verantwortung übernehme.",
+      "Mein letztes Team suchte lange nach einer Lösung, ich habe sie gebaut.",
+      "Kunden, die eine Lösung suchen, habe ich zehn Jahre lang beraten.",
+      "Ausschreibungen für Bauprojekte habe ich fünf Jahre lang geleitet.",
+      "Postings für Instagram habe ich drei Jahre lang geplant.",
+      "Eight years of Django taught me that boring is good.",
+      "With an interest in distributed systems, I built a queue.",
+      "I read code before I write it.",
+      "",
+    ])
+      expect(openingFragments(text), text).toEqual([]);
+  });
+
+  it("reads only the first sentence", () => {
+    expect(
+      openingFragments(
+        "Acht Jahre Django haben mich gelehrt, langweilig zu bauen. Ihr Team sucht genau das.",
+      ),
+    ).toEqual([]);
+    expect(
+      openingFragments(
+        "Seit acht Jahren baue ich Backends, und Sie suchen genau das.",
+      ),
+    ).toEqual([]);
+  });
+
+  it("quotes the first words", () => {
+    expect(
+      openingFragments(
+        "Sie suchen eine erfahrene Backend-Entwicklerin, die gern Verantwortung übernimmt. Ich bin sie.",
+      ),
+    ).toEqual([
+      "Sie suchen eine erfahrene Backend-Entwicklerin, die gern Verantwortung…",
+    ]);
+    expect(openingFragments("Ihr sucht jemanden.")).toEqual([
+      "Ihr sucht jemanden.",
+    ]);
+  });
+
+  it("looks past a slipped salutation or a quote mark", () => {
+    expect(
+      openingFragments(
+        "Sehr geehrte Frau Muster,\n\nSie suchen eine Entwicklerin.",
+      ),
+    ).toEqual(["Sie suchen eine Entwicklerin."]);
+    expect(openingFragments("„Sie suchen jemanden“, stand dort.")).toHaveLength(
+      1,
+    );
+  });
+});
+
+describe("fitClaimFragments (mirrors FitClaimCheckTests)", () => {
+  it("flags fit claims", () => {
+    for (const text of [
+      "Genau diese Mischung beschreibt eure Stelle.",
+      "Das ist genau das, was ihr sucht.",
+      "Genau dieser Blick fürs Ganze fehlt eurem Team.",
+      "Meine Jahre im Support beschreiben Ihre ausgeschriebene Stelle ziemlich gut.",
+      "Beides zusammen beschreibt deine Rolle.",
+      "That's exactly what you're looking for.",
+      "It is exactly what your team needs.",
+    ])
+      expect(fitClaimFragments(text), text).toEqual([text]);
+  });
+
+  it("leaves evidence alone", () => {
+    for (const text of [
+      "Ich habe acht Jahre Buchhaltungssoftware gebaut.",
+      "Die Abrechnung war ungenau, das habe ich geändert.",
+      "Genauso dachte ich damals.",
+      "Ich habe genau dann eingegriffen, als es brannte.",
+      "Es stimmt genau, dass ich gern aufräume.",
+      "Ihre Anzeige beschreibt ein kleines Team.",
+      "I know exactly what users need.",
+      "I did exactly that.",
+      "",
+    ])
+      expect(fitClaimFragments(text), text).toEqual([]);
+  });
+
+  it("reads every sentence and quotes each once", () => {
+    expect(
+      fitClaimFragments(
+        "Ich habe zehn Jahre Lohnbuchhaltung gemacht. Genau das sucht ihr. Genau das sucht ihr.",
+      ),
+    ).toEqual(["Genau das sucht ihr."]);
+  });
+
+  it("shortens a long sentence", () => {
+    const sentence = `Genau das sucht ihr, ${"und noch viel mehr ".repeat(10)}am Ende.`;
+    const [quote] = fitClaimFragments(sentence);
+    expect(quote.startsWith("Genau das sucht ihr,")).toBe(true);
+    expect(quote).toContain(" … ");
+    expect(quote.endsWith("am Ende.")).toBe(true);
+  });
+});
+
 describe("styleWarnings (mirrors StyleWarningTests)", () => {
   it("names the part, the rule and the fragment", () => {
     const [warning] = styleWarnings(
@@ -215,16 +356,55 @@ describe("styleWarnings (mirrors StyleWarningTests)", () => {
     expect(warnings[0]).toContain(NO_ANTITHESIS);
     expect(styleWarnings({ body }, [])).toEqual([]);
   });
+
+  it("reads the opening in the body only", () => {
+    expect(
+      styleWarnings(
+        {
+          body: "Seit acht Jahren baue ich Backends.",
+          closing: "Ihr Max Muster",
+        },
+        CHECKS,
+      ),
+    ).toEqual([]);
+    expect(styleWarnings({ body: "Ihr sucht jemanden." }, CHECKS)).toEqual([
+      'The body breaks the candidate_first rule (open with the candidate, not the company or the posting): "Ihr sucht jemanden."',
+    ]);
+  });
+
+  it("flags a fit claim anywhere in the body", () => {
+    expect(
+      styleWarnings(
+        { body: "Seit acht Jahren baue ich Backends. Genau das sucht ihr." },
+        CHECKS,
+      ),
+    ).toEqual([
+      'The body breaks the no_fit_claims rule (no sentence telling the reader the candidate fits the role): "Genau das sucht ihr."',
+    ]);
+    const others = CHECKS.filter((c) => c !== NO_FIT_CLAIMS);
+    const body = "Seit acht Jahren baue ich Backends. Genau das sucht ihr.";
+    expect(styleWarnings({ body }, others)).toEqual([]);
+  });
 });
 
 describe("styleChecks", () => {
   it("follows the profile's toggles", () => {
     expect(
-      styleChecks({ style_no_dashes: true, style_no_antithesis: true }),
-    ).toEqual([NO_DASHES, NO_ANTITHESIS]);
+      styleChecks({
+        style_no_dashes: true,
+        style_no_antithesis: true,
+        style_candidate_first: true,
+        style_no_fit_claims: true,
+      }),
+    ).toEqual([NO_DASHES, NO_ANTITHESIS, CANDIDATE_FIRST, NO_FIT_CLAIMS]);
     expect(
-      styleChecks({ style_no_dashes: false, style_no_antithesis: true }),
-    ).toEqual([NO_ANTITHESIS]);
+      styleChecks({
+        style_no_dashes: false,
+        style_no_antithesis: true,
+        style_candidate_first: false,
+        style_no_fit_claims: true,
+      }),
+    ).toEqual([NO_ANTITHESIS, NO_FIT_CLAIMS]);
   });
 
   it("checks nothing until the profile has loaded", () => {
