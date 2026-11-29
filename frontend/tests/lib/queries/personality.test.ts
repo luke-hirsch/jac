@@ -39,6 +39,8 @@ function row(over: Partial<PersonalityRow> = {}): PersonalityRow {
     style_rules: "",
     style_no_dashes: true,
     style_no_antithesis: true,
+    style_candidate_first: true,
+    style_no_fit_claims: true,
     writing_sample: "",
     style_dossier: "",
     sample_updated_at: null,

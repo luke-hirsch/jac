@@ -9,11 +9,13 @@ All LLM I/O is mocked — no live calls. Wrap only the deliberate error-path tes
 The research/paragraph side lives in jac/tests_scraper.py.
 """
 
+import importlib
 import logging
 from contextlib import contextmanager
 from unittest.mock import patch
 
 from celery.exceptions import SoftTimeLimitExceeded
+from django.apps import apps
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
@@ -24,12 +26,24 @@ from rest_framework.test import APITestCase
 from llm_connector.base import LLMTransportError, LLMUnavailable
 from llm_connector.tasks import run_ai_job
 from spa.distill import PersonalityDistiller, StyleDistiller
-from spa.models import PersonalityProfile, PersonalityQuestion
+from spa.models import (
+    DEFAULT_STYLE_RULES,
+    FIT_RULE,
+    MAX_STYLE_RULES_LEN,
+    OPENING_RULE,
+    PersonalityProfile,
+    PersonalityQuestion,
+)
 from spa.personality_questions import (
     MAX_ANSWER_KEY_LEN,
     MAX_ANSWER_LEN,
     MAX_ANSWERS,
     PERSONALITY_QUESTIONS,
+)
+
+# A module name that starts with a digit: no plain import.
+_rule_migration = importlib.import_module(
+    "spa.migrations.0006_personality_candidate_first"
 )
 
 
@@ -93,6 +107,41 @@ class PersonalityProfileModelTests(TestCase):
         self.assertFalse(prof.dossier_stale())  # answers older than build
         prof.answers_updated_at = timezone.now() + timezone.timedelta(hours=1)
         self.assertTrue(prof.dossier_stale())  # answers changed after build
+
+    def test_a_new_account_starts_with_the_letter_rules_and_their_checks(self):
+        prof = PersonalityProfile.objects.get(user=User.objects.create_user("open"))
+        self.assertEqual(prof.style_rules.splitlines()[-2:], [OPENING_RULE, FIT_RULE])
+        self.assertTrue(prof.style_candidate_first)
+        self.assertTrue(prof.style_no_fit_claims)
+
+    def test_the_migration_adds_the_letter_rules_to_existing_accounts(self):
+        """spa.0006: appended to the account's own rules, each once, and only where it fits."""
+        own, empty, has_it, half, full = (
+            PersonalityProfile.objects.get(user=User.objects.create_user(name))
+            for name in ("own", "empty", "has-it", "half", "full")
+        )
+        own.style_rules = "No exclamation marks."
+        empty.style_rules = ""
+        # Room for the opening rule and its line break, not for the fit rule after it.
+        half_rules = "x" * (MAX_STYLE_RULES_LEN - len(OPENING_RULE) - 1)
+        half.style_rules = half_rules
+        full.style_rules = "x" * (MAX_STYLE_RULES_LEN - 10)
+        for prof in (own, empty, half, full):
+            prof.save()
+        _rule_migration.add_rules(apps, None)
+        for prof in (own, empty, has_it, half, full):
+            prof.refresh_from_db()
+        self.assertEqual(
+            own.style_rules, f"No exclamation marks.\n{OPENING_RULE}\n{FIT_RULE}"
+        )
+        self.assertEqual(empty.style_rules, f"{OPENING_RULE}\n{FIT_RULE}")
+        self.assertEqual(has_it.style_rules, DEFAULT_STYLE_RULES)  # once only
+        self.assertEqual(half.style_rules, f"{half_rules}\n{OPENING_RULE}")
+        self.assertEqual(full.style_rules, "x" * (MAX_STYLE_RULES_LEN - 10))
+
+        _rule_migration.remove_rules(apps, None)
+        own.refresh_from_db()
+        self.assertEqual(own.style_rules, "No exclamation marks.")
 
 
 # ===========================================================================

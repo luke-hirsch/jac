@@ -310,7 +310,7 @@ function PersonalityPage() {
           />
           <p className="text-xs text-muted-foreground">
             One rule per line. Every letter follows them, jac&apos;s own and the
-            ones Claude writes. The two checks flag a slip as a warning; they
+            ones Claude writes. The four checks flag a slip as a warning; they
             never rewrite the letter.
           </p>
           <div className="flex flex-wrap items-center gap-4">
@@ -342,6 +342,30 @@ function PersonalityPage() {
               />
               <Label htmlFor="style-no-antithesis">
                 Check for &ldquo;not X but Y&rdquo;
+              </Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="style-candidate-first"
+                checked={row.style_candidate_first}
+                onCheckedChange={(v) =>
+                  saveSetting({ style_candidate_first: v === true })
+                }
+              />
+              <Label htmlFor="style-candidate-first">
+                Check that the letter opens with me
+              </Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="style-no-fit-claims"
+                checked={row.style_no_fit_claims}
+                onCheckedChange={(v) =>
+                  saveSetting({ style_no_fit_claims: v === true })
+                }
+              />
+              <Label htmlFor="style-no-fit-claims">
+                Check for &ldquo;exactly what you&rsquo;re looking for&rdquo;
               </Label>
             </div>
           </div>

@@ -60,8 +60,11 @@ from jac.style import (
     CHECKS,
     NO_ANTITHESIS,
     NO_DASHES,
+    NO_FIT_CLAIMS,
     antithesis_fragments,
     dash_fragments,
+    fit_claim_fragments,
+    opening_fragments,
     sentences,
     style_warnings,
 )
@@ -958,6 +961,147 @@ class AntithesisCheckTests(SimpleTestCase):
         )
 
 
+class OpeningCheckTests(SimpleTestCase):
+    """`candidate_first`: the body's first sentence opens with the candidate, not with the
+    company or a paraphrase of the posting."""
+
+    def test_german_mirrored_openings_are_flagged(self):
+        for text in (
+            "Sie suchen eine erfahrene Backend-Entwicklerin. Ich bringe acht Jahre mit.",
+            "Ihr sucht jemanden, der anpackt.",
+            "Ihre Stellenanzeige hat mich sofort angesprochen.",
+            "Ihr Unternehmen steht für nachhaltige Software.",
+            "Euer Produkt begeistert mich seit Jahren.",
+            "In Ihrer Anzeige auf StepStone beschreiben Sie ein kleines Team.",
+            "Die Beispiel GmbH sucht einen Backend-Entwickler.",
+            "Ich bin über LinkedIn auf Ihre Stellenanzeige gestoßen.",
+            "Die ausgeschriebene Stelle als Teamlead reizt mich.",
+            "Mit großem Interesse habe ich Ihre Ausschreibung gelesen.",
+            "Hiermit bewerbe ich mich um die Stelle als Entwickler.",
+            "Gerne bewerbe ich mich als Data Engineer.",
+            "Ich möchte mich als Data Engineer bei Ihnen bewerben.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(len(opening_fragments(text)), 1)
+
+    def test_english_mirrored_openings_are_flagged(self):
+        for text in (
+            "You are looking for a backend engineer, so I'm applying.",
+            "You’re looking for someone who ships.",
+            "Your team builds tools I use every day.",
+            "Acme is hiring a platform engineer.",
+            "The role of Senior Backend Engineer appeals to me.",
+            "With great interest I read your job posting.",
+            "I am writing to apply for the Senior Backend role.",
+            "I'm excited to apply for the data engineer role.",
+            "I came across your posting on LinkedIn.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(len(opening_fragments(text)), 1)
+
+    def test_an_opening_with_the_candidate_is_not_flagged(self):
+        for text in (
+            "Seit acht Jahren baue ich Backends, die nachts nicht anrufen.",
+            "Als Backend-Entwickler mit acht Jahren Erfahrung weiß ich, was ein Team trägt.",
+            "Ich räume gern auf, in Code und in Prozessen.",
+            "Ich suche eine Stelle, in der ich Verantwortung übernehme.",
+            "Mein letztes Team suchte lange nach einer Lösung, ich habe sie gebaut.",
+            "Kunden, die eine Lösung suchen, habe ich zehn Jahre lang beraten.",
+            "Ausschreibungen für Bauprojekte habe ich fünf Jahre lang geleitet.",
+            "Postings für Instagram habe ich drei Jahre lang geplant.",
+            "Eight years of Django taught me that boring is good.",
+            "With an interest in distributed systems, I built a queue.",
+            "I read code before I write it.",
+            "",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(opening_fragments(text), [])
+
+    def test_only_the_first_sentence_counts(self):
+        """The company comes second: once the candidate opened, "Ihr Team" is fine."""
+        self.assertEqual(
+            opening_fragments(
+                "Acht Jahre Django haben mich gelehrt, langweilig zu bauen. "
+                "Ihr Team sucht genau das."
+            ),
+            [],
+        )
+        self.assertEqual(
+            opening_fragments(
+                "Seit acht Jahren baue ich Backends, und Sie suchen genau das."
+            ),
+            [],
+        )
+
+    def test_the_quote_is_the_first_words(self):
+        self.assertEqual(
+            opening_fragments(
+                "Sie suchen eine erfahrene Backend-Entwicklerin, die gern Verantwortung "
+                "übernimmt. Ich bin sie."
+            ),
+            ["Sie suchen eine erfahrene Backend-Entwicklerin, die gern Verantwortung…"],
+        )
+        self.assertEqual(
+            opening_fragments("Ihr sucht jemanden."), ["Ihr sucht jemanden."]
+        )
+
+    def test_a_slipped_salutation_or_a_quote_mark_is_looked_past(self):
+        self.assertEqual(
+            opening_fragments("Sehr geehrte Frau Muster,\n\nSie suchen eine Entwicklerin."),
+            ["Sie suchen eine Entwicklerin."],
+        )
+        self.assertEqual(len(opening_fragments("„Sie suchen jemanden“, stand dort.")), 1)
+
+
+class FitClaimCheckTests(SimpleTestCase):
+    """`no_fit_claims`: no sentence tells the reader the candidate fits the role. Every sentence
+    counts, not only the first."""
+
+    def test_fit_claims_are_flagged(self):
+        for text in (
+            "Genau diese Mischung beschreibt eure Stelle.",
+            "Das ist genau das, was ihr sucht.",
+            "Genau dieser Blick fürs Ganze fehlt eurem Team.",
+            "Meine Jahre im Support beschreiben Ihre ausgeschriebene Stelle ziemlich gut.",
+            "Beides zusammen beschreibt deine Rolle.",
+            "That's exactly what you're looking for.",
+            "It is exactly what your team needs.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(fit_claim_fragments(text), [text])
+
+    def test_evidence_is_not_flagged(self):
+        for text in (
+            "Ich habe acht Jahre Buchhaltungssoftware gebaut.",
+            "Die Abrechnung war ungenau, das habe ich geändert.",
+            "Genauso dachte ich damals.",
+            "Ich habe genau dann eingegriffen, als es brannte.",
+            "Es stimmt genau, dass ich gern aufräume.",
+            "Ihre Anzeige beschreibt ein kleines Team.",
+            "I know exactly what users need.",
+            "I did exactly that.",
+            "",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(fit_claim_fragments(text), [])
+
+    def test_every_sentence_counts_and_each_is_quoted_once(self):
+        self.assertEqual(
+            fit_claim_fragments(
+                "Ich habe zehn Jahre Lohnbuchhaltung gemacht. Genau das sucht ihr. "
+                "Genau das sucht ihr."
+            ),
+            ["Genau das sucht ihr."],
+        )
+
+    def test_a_long_sentence_is_shortened(self):
+        sentence = "Genau das sucht ihr, " + "und noch viel mehr " * 10 + "am Ende."
+        (quote,) = fit_claim_fragments(sentence)
+        self.assertTrue(quote.startswith("Genau das sucht ihr,"))
+        self.assertIn(" … ", quote)
+        self.assertTrue(quote.endswith("am Ende."))
+
+
 class StyleWarningTests(SimpleTestCase):
     def test_a_warning_names_the_part_the_rule_and_the_fragment(self):
         (warning,) = style_warnings({"body": "Erfahrung — und Neugier."}, CHECKS)
@@ -978,6 +1122,35 @@ class StyleWarningTests(SimpleTestCase):
         self.assertEqual(len(warnings), 1)
         self.assertIn(NO_ANTITHESIS, warnings[0])
         self.assertEqual(style_warnings({"body": body}, []), [])
+
+    def test_the_opening_check_reads_the_body_only(self):
+        """A German closing opens with "Ihr": the frame has no opening to check."""
+        self.assertEqual(
+            style_warnings(
+                {"body": "Seit acht Jahren baue ich Backends.", "closing": "Ihr Max Muster"},
+                CHECKS,
+            ),
+            [],
+        )
+        (warning,) = style_warnings({"body": "Ihr sucht jemanden."}, CHECKS)
+        self.assertEqual(
+            warning,
+            "The body breaks the candidate_first rule (open with the candidate, not the "
+            'company or the posting): "Ihr sucht jemanden."',
+        )
+
+    def test_a_fit_claim_is_flagged_anywhere_in_the_body(self):
+        (warning,) = style_warnings(
+            {"body": "Seit acht Jahren baue ich Backends. Genau das sucht ihr."}, CHECKS
+        )
+        self.assertEqual(
+            warning,
+            "The body breaks the no_fit_claims rule (no sentence telling the reader the "
+            'candidate fits the role): "Genau das sucht ihr."',
+        )
+        others = [c for c in CHECKS if c != NO_FIT_CLAIMS]
+        body = "Seit acht Jahren baue ich Backends. Genau das sucht ihr."
+        self.assertEqual(style_warnings({"body": body}, others), [])
 
 
 class LetterFurnitureTests(TestCase):
@@ -1030,6 +1203,16 @@ class WriterRegisterAndRefusalTests(TestCase):
         self.assertIn(writing_rules(rules), prompt)
         self.assertIn("- No exclamation marks.\n- Never say passionate.", prompt)
         self.assertNotIn("WRITING RULES", self._writer()._prompt())
+
+    def test_the_letter_opens_with_the_candidates_story(self):
+        prompt = self._writer()._prompt()
+        self.assertIn("The FIRST sentence is the candidate's own story", prompt)
+        self.assertIn("Never open with a thesis that restates the role's requirements", prompt)
+        self.assertIn("never with the company, the role or the posting", prompt)
+
+    def test_the_letter_lets_the_evidence_speak(self):
+        prompt = self._writer()._prompt()
+        self.assertIn("no sentence tells the reader the candidate fits the role", prompt)
 
     def test_the_prompts_own_words_use_no_dashes(self):
         """A small model copies the punctuation it reads: the instructions around the facts

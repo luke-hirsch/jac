@@ -463,9 +463,15 @@ class CoverLetterWriter:
         "no salutation, no sign-off, no markdown, no placeholders. Write in {language}. Every "
         "factual claim about the candidate (skills, employers, job titles, numbers, dates, "
         "achievements) must come from the CV FACTS below; invent nothing, and state each experience "
-        "at most once. Aim for {lo}-{hi} words and fit one page. Open with why the candidate fits "
-        "THIS role (use RESEARCH for company specifics when present), give the strongest evidence "
-        "next, then a brief close with a call to action and genuine thanks."
+        "at most once. Aim for {lo}-{hi} words and fit one page. The FIRST sentence is the "
+        "candidate's own story: a concrete experience, moment or genuine motivation from the CV "
+        "FACTS or PERSONALITY, told plainly. Only then connect it to the organisation (use "
+        "RESEARCH for company specifics when present). Never open with a thesis that restates "
+        "the role's requirements, never with the company, the role or the posting, and never "
+        "paraphrase them ('Sie suchen', 'Ihr Unternehmen', 'You are looking for'). Let the "
+        "evidence speak: no sentence tells the reader the candidate fits the role (no 'genau "
+        "das', 'genau diese', 'exactly what you'). Give the strongest evidence next, then a "
+        "brief close with a call to action and genuine thanks."
     )
 
     def __init__(

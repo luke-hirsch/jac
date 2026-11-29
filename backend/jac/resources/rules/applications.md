@@ -68,8 +68,21 @@ brings its own. The rest of this file is about applications.
   experience once. The posting is context, never evidence: a requirement in the ad is not a fact
   about the candidate. Facts about the company come from the posting, or from a source you looked
   up and can name; without one, keep the company line general.
-- **Shape:** why the candidate fits this role, then the strongest evidence, then a short close with
-  a call to action and thanks.
+- **Open with the candidate's own story.** The first sentence is a concrete experience, moment or
+  genuine motivation of the candidate, told plainly: where it happened, what they saw, what they
+  did about it. Only then connect it to the organisation. It comes from the career data, the
+  `personality` answers or what the user tells you; when none of them holds one that fits, ask
+  the user for it instead of making one up. Starting with "ich" is not enough: a thesis that
+  restates the posting's requirements in the first person ("IT und Buchhaltung lagen bei mir
+  schon immer nah beieinander" for an ad that asks for both) is the ad again. And never open by
+  paraphrasing the posting or the company ("Sie suchen …", "Ihr Unternehmen …", "Mit großem
+  Interesse habe ich Ihre Anzeige gelesen …", "You are looking for …, so I'm applying"): the
+  reader wrote the ad and learns nothing from it.
+- **Let the evidence speak.** No sentence that tells the reader the candidate matches the role:
+  "Genau diese Mischung beschreibt eure Stelle", "Das ist genau das, was ihr sucht", "That's
+  exactly what you're looking for". Say what the candidate did; the reader sees the fit.
+- **Shape:** that opening, then the link to the organisation and the strongest evidence, then a
+  short close with a call to action and thanks.
 - **Tone** comes from `letter_defaults.tone` unless the user says otherwise: `personal` is a warm,
   direct first-person voice; `neutral` is professional with measured warmth; `formal` is reserved
   and traditional. **Focus** (`letter_defaults.focus`): `soft_skill` leads with working style and
@@ -81,7 +94,9 @@ brings its own. The rest of this file is about applications.
   them; let them shape emphasis and framing, but they aren't hard facts. If there is a
   `writing_sample`, write in that voice. It carries no facts.
 - **Style rules:** the letter must follow every rule in `letter_defaults.style_rules`, the user's
-  own, and so must a subject, salutation or closing you override.
+  own, and so must a subject, salutation or closing you override. jac checks the ones named in
+  `letter_defaults.style_checks` when you save (`candidate_first` reads the body's first
+  sentence, `no_fit_claims` every sentence) and answers with a warning for each slip.
 
 ## Saving
 

@@ -1,5 +1,5 @@
 /**
- * The user's writing rules: the two checks jac runs on a letter, in the editor.
+ * The user's writing rules: the four checks jac runs on a letter, in the editor.
  *
  * Mirror of backend `jac/style.py`: same patterns, same sentence split, same wording, so the
  * editor's warning reads like the one a run or an import gave. Keep the two in step (the tests
@@ -9,13 +9,24 @@
 
 export const NO_DASHES = "no_dashes";
 export const NO_ANTITHESIS = "no_antithesis";
+export const CANDIDATE_FIRST = "candidate_first";
+export const NO_FIT_CLAIMS = "no_fit_claims";
 /** Each one is a toggle on the profile, `style_<name>`. */
-export const CHECKS = [NO_DASHES, NO_ANTITHESIS] as const;
+export const CHECKS = [
+  NO_DASHES,
+  NO_ANTITHESIS,
+  CANDIDATE_FIRST,
+  NO_FIT_CLAIMS,
+] as const;
 export type StyleCheck = (typeof CHECKS)[number];
+/** Only the body has an opening: a German closing opens with "Ihr" ("Ihr Max Muster"). */
+const BODY_ONLY: readonly StyleCheck[] = [CANDIDATE_FIRST];
 
 const RULE: Record<StyleCheck, string> = {
   no_dashes: "no em or en dashes as punctuation",
   no_antithesis: "no 'not X but Y' antithesis",
+  candidate_first: "open with the candidate, not the company or the posting",
+  no_fit_claims: "no sentence telling the reader the candidate fits the role",
 };
 
 export type LetterPart = "body" | "subject" | "salutation" | "closing";
@@ -45,6 +56,41 @@ const ANTITHESES = [
   `${S}not\\s+(?:just|only|merely)${E}.*?${S}but${E}`,
   `${S}(?:isn['’]t|is\\s+not|(?:it|this|that)['’]s\\s+not)${E}.*?(?:[,;:—–]|\\s-\\s)\\s*it['’]s${E}`,
   `${S}not\\s+an?${E}.*?${S}but\\s+an?${E}`,
+].map((p) => new RegExp(p, "iu"));
+
+// The first sentence opens with the company or the posting instead of the candidate. Anchored
+// at the sentence's start (`^`), like style.py's `match`; the reasons for each pattern, and for
+// the words left off, are in style.py.
+const L = "[\\p{L}\\p{N}_]"; // Python's Unicode \w
+const READER = "(?:ihr|ihre[mnrs]?|euer|eure[mnrs]?|dein|deine[mnrs]?|your)";
+const MIRRORED_OPENINGS = [
+  `(?:sie|du|ihr|ihre[mnrs]?|ihnen|euer|eure[mnrs]?|euch|dein|deine[mnrs]?|dich|dir|you(?:rs?|['’](?:re|ve|ll|d))?)${E}`,
+  `(?:in|im|mit|aus|auf|bei|über|nach|zu|für|durch|von|dank|as|on|at|from|with|through|after|for|about|like|reading)\\s+${READER}${E}`,
+  `(?:\\S+\\s+){0,6}?(?:(?:sucht|(?:is|are)\\s+(?:looking|hiring|seeking|searching)|seeks)${E}` +
+    `|(?:stellen(?:anzeige|ausschreibung|angebot|beschreibung)|jobanzeige` +
+    `|job\\s+(?:posting|ad|advert|advertisement|listing|description|opening)` +
+    `|vacanc(?:y|ies))${L}{0,2}${E})`,
+  `(?:die|diese)\\s+(?:ausgeschriebene\\s+)?(?:stelle|position|rolle)${E}`,
+  `(?:the|this)\\s+(?:advertised\\s+)?(?:role|position|vacancy|opening|posting)${E}`,
+  `mit\\s+(?:großem|grossem|großer|grosser|besonderem|viel|regem|hohem|starkem)\\s+interesse${E}`,
+  `hiermit${E}`,
+  `(?:gerne?\\s+|ich\\s+)?bewerbe\\s+(?:ich\\s+)?mich${E}`,
+  `ich\\s+möchte\\s+mich${E}.*?${S}bewerben${E}`,
+  `with\\s+(?:great|keen|much|genuine|considerable|particular|real|huge)\\s+interest${E}`,
+  `i\\s*(?:am|['’]m)\\s+(?:writing|applying|reaching\\s+out)${E}`,
+  `i\\s*(?:am|['’]m)\\s+${L}+\\s+to\\s+apply${E}`,
+  `i\\s+(?:would\\s+like|wish|want)\\s+to\\s+(?:apply|express)${E}`,
+  `i\\s+(?:recently\\s+)?(?:came\\s+across|noticed|(?:saw|read|found)\\s+(?:your|the))${E}`,
+  `please\\s+accept${E}`,
+].map((p) => new RegExp(`^${p}`, "iu"));
+const OPENING_WORDS = 8;
+
+// A sentence that tells the reader the candidate fits the role, wherever it stands. The reasons
+// for each pattern, and for the words left off, are in style.py.
+const FIT_CLAIMS = [
+  `${S}genau\\s+(?:das|dies(?:e[mnrs]?)?)${E}`,
+  `${S}beschreib(?:t|en)\\s+${READER}\\s+(?:ausgeschriebene\\s+)?(?:stelle|position|rolle|stellenanzeige|anzeige|ausschreibung)${E}`,
+  `${S}exactly\\s+what\\s+you(?:rs?)?${E}`,
 ].map((p) => new RegExp(p, "iu"));
 
 // A full stop, !, ? or … before space ends a sentence, and so does a line break; a full stop
@@ -106,7 +152,12 @@ function stripStart(text: string, chars: string): string {
  *  off mustn't flash on (style.py's `style_checks` defaults to all, for a missing profile). */
 export function styleChecks(
   profile:
-    | { style_no_dashes?: boolean; style_no_antithesis?: boolean }
+    | {
+        style_no_dashes?: boolean;
+        style_no_antithesis?: boolean;
+        style_candidate_first?: boolean;
+        style_no_fit_claims?: boolean;
+      }
     | undefined,
 ): StyleCheck[] {
   if (!profile) return [];
@@ -216,9 +267,38 @@ export function antithesisFragments(text: string): string[] {
   return found;
 }
 
+/** The body's first sentence, quoted by its first words, when it opens with the company or
+ *  the posting instead of the candidate; [] when it doesn't. A slipped salutation ("Sehr
+ *  geehrte Frau Muster,") is its own line ending in a comma: the opening comes after it. */
+export function openingFragments(text: string): string[] {
+  for (const raw of sentences(text)) {
+    const sentence = stripStart(raw.trim(), OPENERS);
+    if (!sentence || sentence.endsWith(",")) continue;
+    if (!MIRRORED_OPENINGS.some((p) => p.test(sentence))) return [];
+    const all = words(sentence);
+    const quote = all.slice(0, OPENING_WORDS).join(" ");
+    return [all.length > OPENING_WORDS ? `${quote}…` : quote];
+  }
+  return [];
+}
+
+/** Every sentence that tells the reader the candidate fits the role, quoted whole (shortened
+ *  when long), deduped, in order. */
+export function fitClaimFragments(text: string): string[] {
+  const found: string[] = [];
+  for (const sentence of sentences(text)) {
+    if (!FIT_CLAIMS.some((p) => p.test(sentence))) continue;
+    const quote = shorten(words(sentence).join(" "));
+    if (!found.includes(quote)) found.push(quote);
+  }
+  return found;
+}
+
 const FINDERS: Record<StyleCheck, (text: string) => string[]> = {
   no_dashes: dashFragments,
   no_antithesis: antithesisFragments,
+  candidate_first: openingFragments,
+  no_fit_claims: fitClaimFragments,
 };
 
 /** A warning per hit: which part, which rule, and the words that break it, worded as the
@@ -231,6 +311,7 @@ export function styleWarnings(
   for (const [part, text] of Object.entries(parts)) {
     for (const check of CHECKS) {
       if (!checks.includes(check)) continue;
+      if (BODY_ONLY.includes(check) && part !== "body") continue;
       for (const fragment of FINDERS[check](text ?? "")) {
         out.push(
           `${PART[part as LetterPart] ?? part} breaks the ${check} rule (${RULE[check]}): "${fragment}"`,
