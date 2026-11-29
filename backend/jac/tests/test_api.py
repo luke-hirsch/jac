@@ -9,6 +9,7 @@ the task_id CharField); the tower probe is mocked wherever resolution consults i
 import base64
 import io
 import json
+import re
 import threading
 import zipfile
 from datetime import date, timedelta
@@ -5029,6 +5030,53 @@ class McpProtocolTests(_McpCase):
                     not app_only,
                     f"the rules {'name' if app_only else 'never name'} {tool['name']}",
                 )
+
+    def test_every_tool_the_text_names_is_one_claude_sees(self):
+        """The other way round: what Claude reads (the rules, the skill, the instructions, the
+        tool descriptions) names no tool its list lacks, none only the preview page sees and
+        none that's gone. A name shaped like a tool is a tool, or a field one of them takes."""
+        from jac.skill import RULES_DIR, SKILL_DIR
+
+        def fields(node):
+            if isinstance(node, dict):
+                yield from node.get("properties", {})
+                for value in node.values():
+                    yield from fields(value)
+            elif isinstance(node, list):
+                for value in node:
+                    yield from fields(value)
+
+        tools = self._rpc("tools/list").json()["result"]["tools"]
+        seen = {
+            t["name"]
+            for t in tools
+            if t.get("_meta", {}).get("ui", {}).get("visibility") != ["app"]
+        }
+        taken = {name for t in tools for name in fields(t["inputSchema"])}
+        init = self._rpc("initialize", {"protocolVersion": "2025-06-18"}).json()
+        texts = {path.name: path.read_text() for path in sorted(RULES_DIR.glob("*.md"))}
+        texts["SKILL.md"] = (SKILL_DIR / "SKILL.md").read_text()
+        texts["instructions"] = init["result"]["instructions"]
+        texts.update({f"{t['name']} description": t["description"] for t in tools})
+        named = re.compile(
+            r"`((?:get|list|save|show|undo|apply|delete|create|update)_[a-z_]+)`"
+        )
+        for where, text in texts.items():
+            for name in sorted(set(named.findall(text))):
+                with self.subTest(where=where, name=name):
+                    self.assertTrue(
+                        name in seen or name in taken,
+                        f"{where} names `{name}`, which Claude's tool list doesn't have",
+                    )
+
+    def test_the_rules_say_what_a_missing_tool_means(self):
+        """A chat keeps the tool list it started with, but `get_career` hands over today's
+        rules: a tool added since is named and missing. Claude has to say why, not guess."""
+        from jac.skill import RULES_DIR
+
+        rules = " ".join((RULES_DIR / "applications.md").read_text().split())
+        self.assertIn("started before jac added it", rules)
+        self.assertIn("new chat", rules)
 
     def test_the_rules_speak_of_the_connector_alone(self):
         from jac.skill import RULES_DIR
