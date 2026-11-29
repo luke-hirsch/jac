@@ -18,7 +18,6 @@ from rest_framework import serializers
 
 from lukehirsch.storage import PrivateStorage
 from spa.blocks import clean_block_data, missing_fields
-from spa.distill import StyleDistiller
 
 
 def _avatar_path(instance, filename):
@@ -203,8 +202,8 @@ def anecdote_shows(user) -> list[str]:
 
 class PersonalityProfile(models.Model):
     """Per-user personality: the dossier (who the user is, without facts), the letter tone×focus
-    default, the user's writing rules, and a cached writing-style dossier distilled from a pasted
-    sample. All of it feeds the letter writers, jac's own and Claude's. The stories behind the
+    default, the user's writing rules, and the writing style (how they write, without what they
+    wrote). All of it feeds the letter writers, jac's own and Claude's. The stories behind the
     dossier are the user's `anecdotes`."""
 
     class Tone(models.TextChoices):
@@ -247,11 +246,10 @@ class PersonalityProfile(models.Model):
     style_no_antithesis = models.BooleanField(default=True, db_default=True)
     style_candidate_first = models.BooleanField(default=True, db_default=True)
     style_no_fit_claims = models.BooleanField(default=True, db_default=True)
-    # writing style probe
-    writing_sample = models.TextField(blank=True)
-    style_dossier = models.TextField(blank=True)  # ai destill
-    sample_updated_at = models.DateTimeField(null=True, blank=True)
-    style_built_at = models.DateTimeField(null=True, blank=True)
+    # How the user writes (rhythm, register, words, habits), never what they wrote: written by
+    # Claude from letters the user finished, by the user, or by jac from a sample it doesn't keep.
+    style_dossier = models.TextField(blank=True, max_length=MAX_DOSSIER_LEN)
+    style_updated_at = models.DateTimeField(null=True, blank=True)
 
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -271,31 +269,10 @@ class PersonalityProfile(models.Model):
         self.dossier_updated_at = timezone.now()
         self.save(update_fields=["dossier", "dossier_updated_at", "updated_at"])
 
-    # --- writing-style cache (mirror of the dossier cache above) --------------------------
-
-    def has_sample(self) -> bool:
-        return bool((self.writing_sample or "").strip())
-
-    def style_stale(self) -> bool:
-        if self.style_built_at is None:
-            return True
-        return bool(
-            self.sample_updated_at and self.sample_updated_at > self.style_built_at
-        )
-
-    def ensure_style_dossier(self, executor) -> str:
-        """Return the style dossier, distilling (1 LLM call) if missing or stale. '' if no sample."""
-        if not self.has_sample():
-            return ""
-        if self.style_dossier and not self.style_stale():
-            return self.style_dossier
-
-        text = StyleDistiller(self.writing_sample, executor=executor).distill()
-        if text:
-            self.style_dossier = text
-            self.style_built_at = timezone.now()
-            self.save(update_fields=["style_dossier", "style_built_at", "updated_at"])
-        return self.style_dossier or ""
+    def write_style(self, text: str) -> None:
+        self.style_dossier = text
+        self.style_updated_at = timezone.now()
+        self.save(update_fields=["style_dossier", "style_updated_at", "updated_at"])
 
 
 class PortfolioBlock(models.Model):

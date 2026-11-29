@@ -5,6 +5,9 @@ from llm_connector.base import LLM_GONE
 
 logger = logging.getLogger(__name__)
 
+# The most of a pasted sample the style distiller reads; the rebuild view refuses more.
+MAX_SAMPLE_LEN = 6000
+
 
 class PersonalityDistiller:
     """Turn what the user's anecdotes show into the personality dossier (1 LLM call).
@@ -59,7 +62,6 @@ class StyleDistiller:
         "instructional. Describe ONLY the style — never restate the sample's topic or any fact from "
         "it. No headers, no markdown, no preamble."
     )
-    _MAX_SAMPLE_CHARS = 6000
 
     def __init__(self, sample: str, *, executor):
         self.sample = sample or ""
@@ -80,5 +82,5 @@ class StyleDistiller:
     def _prompt(self) -> str:
         return (
             f"{self._INSTRUCTION}\n\n"
-            f"WRITING SAMPLE:\n{self.sample[: self._MAX_SAMPLE_CHARS]}\n\nSTYLE:"
+            f"WRITING SAMPLE:\n{self.sample[:MAX_SAMPLE_LEN]}\n\nSTYLE:"
         )

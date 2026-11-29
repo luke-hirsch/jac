@@ -5289,10 +5289,11 @@ class McpToolTests(_McpCase):
 
     def test_get_career_rules_open_the_letter_with_the_candidates_story(self):
         data, _ = self._call("get_career")
-        self.assertIn("**Open with the candidate's own story.**", data["rules"])
-        self.assertIn('Starting with "ich" is not enough', data["rules"])
-        self.assertIn("never open by", data["rules"])
-        self.assertIn("**Let the evidence speak.**", data["rules"])
+        rules = " ".join(data["rules"].split())  # however the lines wrap
+        self.assertIn("**Open with the candidate's own story.**", rules)
+        self.assertIn('Starting with "ich" is not enough', rules)
+        self.assertIn("never open by", rules)
+        self.assertIn("**Let the evidence speak.**", rules)
 
     def test_get_career_review_hands_over_its_rules(self):
         data, is_error = self._call("get_career_review")

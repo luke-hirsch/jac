@@ -209,11 +209,7 @@ class CoverLetter:
         # The dossier as stored: written by the user, by Claude or by jac's rebuild, never
         # distilled during a run.
         personality = ((profile.dossier if profile else "") or "").strip()
-        style = (
-            profile.ensure_style_dossier(executor=self.executor)
-            if profile and profile.has_sample()
-            else ""
-        )
+        style = ((profile.style_dossier if profile else "") or "").strip()
         tone = self.tone or (profile.letter_tone if profile else "") or DEFAULT_TONE
         focus = self.focus or (profile.letter_focus if profile else "") or DEFAULT_FOCUS
         rules = style_rules(profile)

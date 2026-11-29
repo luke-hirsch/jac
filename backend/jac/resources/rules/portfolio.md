@@ -99,8 +99,8 @@ and say so. The user deletes things for good in jac.
   expectations, notice period, health or family matters, a current employer's confidential work
   (clients, internal numbers, unreleased products), the user's applications, or other people's
   personal details without their consent.
-- **Keep the user's language and voice** (`writing_sample` in `get_career` shows it). One language
-  per page.
+- **Keep the user's language and voice** (`writing_style` in `get_career` describes it). One
+  language per page.
 - **Ids only from `get_portfolio`;** jac refuses any other. **Domains by name** from its `domains`.
 - **Slugs** are lower case, words joined by hyphens. A link meant for one company gets a short
   random part (`acme-k7m2`): a bare company name lets anyone guess the address and learn from it

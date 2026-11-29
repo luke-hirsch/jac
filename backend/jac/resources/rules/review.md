@@ -115,7 +115,7 @@ When the user gives you their CV (a file, pasted text, a LinkedIn profile) to pu
   number, a tool, a result, a date) goes in only when the user said it in this conversation. If a
   description needs a fact you don't have, ask, or leave it out and say so.
 - **Keep the entry's language** unless the user asks otherwise, and keep their voice
-  (`writing_sample` in the career shows it).
+  (`writing_style` in the career describes it).
 - **Descriptions are markdown-lite.** One item per line, and a line starting with `- ` prints as a
   bullet. `**bold**` is stripped; nothing else is rendered. Two to five bullets suit a job. When
   a page runs full, jac drops the descriptions of the lowest-ranked entries first. So the first

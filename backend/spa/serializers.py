@@ -179,18 +179,14 @@ class PersonalityProfileSerializer(serializers.ModelSerializer):
             "style_no_antithesis",
             "style_candidate_first",
             "style_no_fit_claims",
-            "writing_sample",
             "style_dossier",
-            "sample_updated_at",
-            "style_built_at",
+            "style_updated_at",
             "updated_at",
         )
         read_only_fields = (
             "id",
             "dossier_updated_at",
-            "style_dossier",
-            "sample_updated_at",
-            "style_built_at",
+            "style_updated_at",
             "updated_at",
         )
 
@@ -212,10 +208,10 @@ class PersonalityProfileSerializer(serializers.ModelSerializer):
         ):
             instance.dossier_updated_at = timezone.now()
         if (
-            "writing_sample" in validated_data
-            and validated_data["writing_sample"] != instance.writing_sample
+            "style_dossier" in validated_data
+            and validated_data["style_dossier"] != instance.style_dossier
         ):
-            instance.sample_updated_at = timezone.now()
+            instance.style_updated_at = timezone.now()
         return super().update(instance, validated_data)
 
 
