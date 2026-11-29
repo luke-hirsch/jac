@@ -8,7 +8,7 @@ from django.conf import settings
 from llm_connector.base import LLMTransportError, LLMUnavailable
 from llm_connector.conf import resolve_executor
 from llm_connector.jobs import ai_job, publish_partial
-from spa.distill import PersonalityDistiller
+from spa.distill import PersonalityDistiller, StyleDistiller
 from spa.models import PersonalityProfile, anecdote_shows
 from spa.portfolio import build_intro, rank_for_query
 
@@ -35,9 +35,15 @@ def personality_dossier(job) -> dict:
 
 @ai_job("style_dossier")
 def style_dossier(job) -> dict:
-    profile = PersonalityProfile.objects.get(user=job.user)
-    profile.style_built_at = None  # force ensure_style_dossier to re-distil
-    return {"dossier": profile.ensure_style_dossier(_executor(job))}
+    """Describe the user's style from the sample they pasted. The sample rides in the payload,
+    which the runner empties when the job ends: jac keeps the description, never the sample. An
+    empty answer keeps the style there was."""
+    text = StyleDistiller(
+        job.payload.get("sample", ""), executor=_executor(job)
+    ).distill()
+    if text:
+        PersonalityProfile.objects.get(user=job.user).write_style(text)
+    return {"dossier": text}
 
 
 @ai_job("portfolio_personalise", wait_s=settings.PORTFOLIO_PERSONALISE_WAIT_S)

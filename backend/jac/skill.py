@@ -270,7 +270,8 @@ def career_payload(user) -> dict:
             }
             for a in stories
         ],
-        "writing_sample": (personality.writing_sample if personality else "") or "",
+        # How the user writes, never what they wrote.
+        "writing_style": (personality.style_dossier if personality else "") or "",
         "highest_degree": cv.highest_degree_id(),
         # The domains an entry may be tagged with, by name: jac's defaults and the user's own.
         "domains": sorted(
@@ -309,10 +310,12 @@ def anecdote_payload(anecdote: Anecdote) -> dict:
 
 
 def personality_payload(user) -> dict:
-    """What `get_personality` shows: every anecdote, vibe-only ones too, and the dossier."""
+    """What `get_personality` shows: every anecdote, vibe-only ones too, the dossier and the
+    writing style."""
     profile = PersonalityProfile.objects.filter(user=user).first()
     return {
         "dossier": (profile.dossier if profile else "") or "",
+        "style": (profile.style_dossier if profile else "") or "",
         "dossier_stale": profile.dossier_stale() if profile else False,
         "anecdotes": [anecdote_payload(a) for a in Anecdote.objects.filter(user=user)],
         "url": personality_url(),

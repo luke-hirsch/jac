@@ -1,15 +1,18 @@
-# The personality: anecdotes and who the user is
+# The personality: anecdotes, who the user is and how they write
 
-jac keeps two things about the user as a person, apart from their career:
+jac keeps three things about the user as a person, apart from their career:
 
 - **Anecdotes:** stories from their life, in their words. Each one says what it shows about them
   (`shows`) and whether the story itself may ever be told in a letter (`use`).
 - **The personality** (`dossier`): who the user is, without a single fact: traits, values, motives,
   how they work. Every letter writer leans on it for emphasis and framing; none cites it.
+- **The writing style** (`style`): how the user writes, never what they wrote. Every letter
+  writer writes in that voice.
 
 You reach them through `get_personality` (these rules came with it), `save_anecdote` and
-`save_personality`. A letter reads them through `get_career`: the personality, and only the
-anecdotes cleared for telling. Nothing is saved until the user says yes.
+`save_personality`. A letter reads them through `get_career`: the personality, the writing style
+(`writing_style`), and only the anecdotes cleared for telling. Nothing is saved until the user
+says yes.
 
 ## What `get_personality` shows
 
@@ -17,6 +20,7 @@ anecdotes cleared for telling. Nothing is saved until the user says yes.
   (`vibe` or `story`), `fits_when` and when it last changed (`updated_at`).
 - `dossier`: the personality as it reads now, and `dossier_stale`: true when an anecdote says
   more than it (one changed after it was written, or there is none yet).
+- `style`: the writing style as it reads now.
 - `url`: the user's personality page in jac.
 
 ## Collecting anecdotes
@@ -71,8 +75,24 @@ anecdotes cleared for telling. Nothing is saved until the user says yes.
   version first, and save after their yes. It answers with `before`.
 - When `dossier_stale` is true, offer to rewrite it.
 
+## Writing the writing style
+
+- **From what the user wrote themselves.** The best source is their own letters in jac: ask which
+  ones they wrote or rewrote by hand (`list_applications`, then `get_application`), since a letter
+  you or jac wrote and they didn't touch is not their voice. Text they paste into the chat works
+  too: a few emails, a post, an old letter. jac doesn't keep it.
+- **Describe how, never what:** sentence length and rhythm, register, the words they reach for and
+  the ones they avoid, how they open and close, punctuation habits, how much they say about
+  themselves. 3 to 6 sentences, written as instructions another writer can follow ("Short
+  sentences. Says 'ich' plainly, no hedging."). No topic, no fact and no phrase lifted from the
+  texts.
+- **The style rules stay where they are.** What jac can check (no dashes, no "not X but Y") lives
+  in the user's style rules; the style is everything else about their voice.
+- **Write it whole,** show it, and save it with `save_personality` (`style`) after the user's yes.
+  It answers with `before`.
+
 ## In a letter
 
-The rules from `get_career` cover it: the personality shapes the voice and the emphasis, and an
-anecdote opens a letter only when it is a `story` whose `fits_when` matches the posting, after
-the user agreed to use it there.
+The rules from `get_career` cover it: the personality shapes the emphasis, the style the voice,
+and an anecdote opens a letter only when it is a `story` whose `fits_when` matches the posting,
+after the user agreed to use it there.

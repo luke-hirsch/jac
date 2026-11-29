@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/select";
 import {
   MAX_DOSSIER_LEN,
+  MAX_SAMPLE_LEN,
   MAX_STYLE_RULES_LEN,
   dossierState,
   useAnecdotes,
@@ -29,7 +30,7 @@ import {
   type LetterFocus,
   type Anecdote,
   type LetterSettings,
-  styleState,
+  validateSample,
   useUpdateLetterSettings,
 } from "@/lib/queries/personality";
 import { SectionTitle } from "@/components/heading";
@@ -61,13 +62,15 @@ function PersonalityPage() {
   const rebuild = useRebuildDossier();
   const rebuildStyle = useRebuildStyleDossier();
   const settings = useUpdateLetterSettings();
-  // Its own mutation, so saving the dossier doesn't show the other buttons as saving.
+  // Their own mutations, so one save doesn't show the other buttons as saving.
   const dossierSave = useUpdateLetterSettings();
-  // Its own mutation, so saving the rules doesn't show the sample's button as saving.
+  const styleSave = useUpdateLetterSettings();
   const rulesSave = useUpdateLetterSettings();
-  const [sample, setSample] = useState<string | null>(null);
-  if (personality.data && sample === null)
-    setSample(personality.data.writing_sample);
+  const [style, setStyle] = useState<string | null>(null);
+  if (personality.data && style === null)
+    setStyle(personality.data.style_dossier);
+  // A pasted sample jac describes the style from: never saved, gone once described.
+  const [sample, setSample] = useState("");
   const [rules, setRules] = useState<string | null>(null);
   if (personality.data && rules === null)
     setRules(personality.data.style_rules);
@@ -88,9 +91,9 @@ function PersonalityPage() {
   const dossierDirty = dossier.trim() !== row.dossier.trim();
   const showsSomething = list.some((a) => a.shows.trim());
 
-  const styleFresh = styleState(row);
-  const sampleDirty =
-    sample !== null && sample.trim() !== row.writing_sample.trim();
+  const styleDirty =
+    style !== null && style.trim() !== row.style_dossier.trim();
+  const sampleError = validateSample(sample);
   const rulesDirty = rules !== null && rules.trim() !== row.style_rules.trim();
 
   function saveSetting(patch: Partial<LetterSettings>) {
@@ -111,15 +114,19 @@ function PersonalityPage() {
       },
     );
   }
-  function saveSample() {
-    settings.mutate(
-      { writing_sample: (sample ?? "").trim() },
+  function saveStyle() {
+    styleSave.mutate(
+      { style_dossier: (style ?? "").trim() },
       {
-        onSuccess: () => toast.success("Writing sample saved"),
-        onError: () => toast.error("Could not save the writing sample"),
+        onSuccess: (saved) => {
+          setStyle(saved.style_dossier);
+          toast.success("Writing style saved");
+        },
+        onError: () => toast.error("Could not save the writing style"),
       },
     );
   }
+
   function saveDossier() {
     dossierSave.mutate(
       { dossier: (dossier ?? "").trim() },
@@ -157,10 +164,20 @@ function PersonalityPage() {
     });
   }
 
-  function onRebuildStyle() {
-    rebuildStyle.mutate(undefined, {
-      onSuccess: () => toast.success("Writing dossier rebuilt"),
-      onError: () => toast.error("Could not rebuild the writing dossier"),
+  function onDescribeStyle() {
+    if (sampleError) return;
+    rebuildStyle.mutate(sample.trim(), {
+      onSuccess: (result) => {
+        const text = result.dossier ?? "";
+        if (!text) {
+          toast.error("Nothing came back: the style stays as it was");
+          return;
+        }
+        setStyle(text);
+        setSample("");
+        toast.success("Writing style described from your sample");
+      },
+      onError: () => toast.error("Could not describe the writing style"),
     });
   }
 
@@ -288,8 +305,8 @@ function PersonalityPage() {
           <h3 className="text-sm font-medium">Cover-letter voice</h3>
           <p className="text-sm text-muted-foreground">
             The default tone × focus for every letter, your style rules, and a
-            sample of your own writing the model imitates. A run can override
-            the tone/focus for one application.
+            description of how you write. A run can override the tone/focus for
+            one application.
           </p>
         </div>
 
@@ -409,44 +426,49 @@ function PersonalityPage() {
           </div>
         </div>
 
-        <div className="space-y-1">
-          <Label htmlFor="writing-sample">Writing sample</Label>
+        <div className="space-y-2">
+          <Label htmlFor="writing-style">Writing style</Label>
+          <Textarea
+            id="writing-style"
+            value={style ?? ""}
+            rows={4}
+            maxLength={MAX_DOSSIER_LEN}
+            placeholder="How you write: sentence length, register, the words you use and avoid, how you open and close."
+            onChange={(e) => setStyle(e.target.value)}
+          />
+          <p className="text-xs text-muted-foreground">
+            How you write, never what you wrote. Claude can describe it from
+            letters you wrote yourself in jac: ask it through the connector.
+          </p>
+          <Button
+            onClick={saveStyle}
+            disabled={!styleDirty || styleSave.isPending}
+          >
+            {styleSave.isPending ? "Saving…" : "Save style"}
+          </Button>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="writing-sample">Describe it from a sample</Label>
           <Textarea
             id="writing-sample"
-            value={sample ?? ""}
-            rows={6}
-            placeholder="Paste a few paragraphs you wrote — an email, a blog post, an old cover letter…"
+            value={sample}
+            rows={5}
+            placeholder="Paste a few paragraphs you wrote yourself: emails, a post, an old letter."
             onChange={(e) => setSample(e.target.value)}
           />
-          <div className="flex items-center gap-3">
-            <Button
-              onClick={saveSample}
-              disabled={!sampleDirty || settings.isPending}
-            >
-              {settings.isPending ? "Saving…" : "Save sample"}
-            </Button>
-            <Badge variant="outline">
-              {styleFresh === "none"
-                ? "no style yet"
-                : styleFresh === "stale"
-                  ? "rebuilds on the next generation"
-                  : "up to date"}
-            </Badge>
-            <Button
-              size="sm"
-              variant="outline"
-              className="ml-auto"
-              onClick={onRebuildStyle}
-              disabled={styleFresh === "none" || rebuildStyle.isPending}
-            >
-              {rebuildStyle.isPending ? "Rebuilding…" : "Rebuild now"}
-            </Button>
-          </div>
-          {row.style_dossier && (
-            <p className="whitespace-pre-wrap rounded-sm border bg-muted/40 p-3 text-sm">
-              {row.style_dossier}
-            </p>
-          )}
+          <p className="text-xs text-muted-foreground">
+            {sample.trim().length}/{MAX_SAMPLE_LEN}. jac describes your style
+            from it and doesn&apos;t keep the text. The description replaces the
+            one above.
+          </p>
+          <Button
+            variant="outline"
+            onClick={onDescribeStyle}
+            disabled={!!sampleError || rebuildStyle.isPending}
+          >
+            {rebuildStyle.isPending ? "Describing…" : "Describe my style"}
+          </Button>
         </div>
       </div>
     </div>

@@ -24,6 +24,7 @@ from lukehirsch.private_media import private_file_response
 from lukehirsch.storage import delete_on_commit
 from lukehirsch.throttling import UploadThrottle
 from spa.captcha import REFUSED, check_captcha, new_challenge
+from spa.distill import MAX_SAMPLE_LEN
 from spa.models import (
     Anecdote,
     PersonalityProfile,
@@ -120,9 +121,10 @@ class PersonalityProfileView(generics.RetrieveUpdateAPIView):
 
 class PersonalityDossierRebuildView(APIView):
     """POST: queue a forced rebuild of a dossier; answers 202 and the page polls the job, whose
-    result is `{dossier}`. Body {kind}: "style" rebuilds the writing-style dossier, anything else
-    the personality dossier, written from what the anecdotes show (400 while none shows
-    anything). Optional {provider, model}; blank = the user's default executor."""
+    result is `{dossier}`. Body {kind}: "style" describes the writing style from the `sample` the
+    body carries (kept only until the job ends), anything else writes the personality dossier
+    from what the anecdotes show (400 while none shows anything). Optional {provider, model};
+    blank = the user's default executor."""
 
     permission_classes = [IsAuthenticated]
     throttle_classes = [ScopedRateThrottle]
@@ -142,6 +144,7 @@ class PersonalityDossierRebuildView(APIView):
             if request.data.get("kind") == "style"
             else "personality_dossier"
         )
+        payload = {"provider": provider, "model": model}
         if kind == "personality_dossier" and not anecdote_shows(request.user):
             return Response(
                 {
@@ -150,11 +153,21 @@ class PersonalityDossierRebuildView(APIView):
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        job = start_ai_job(
-            kind,
-            user=request.user,
-            payload={"provider": provider, "model": model},
-        )
+        if kind == "style_dossier":
+            sample = request.data.get("sample")
+            sample = sample.strip() if isinstance(sample, str) else ""
+            if not sample:
+                return Response(
+                    {"sample": ["Paste some text you wrote yourself."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if len(sample) > MAX_SAMPLE_LEN:
+                return Response(
+                    {"sample": [f"At most {MAX_SAMPLE_LEN} characters."]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            payload["sample"] = sample
+        job = start_ai_job(kind, user=request.user, payload=payload)
         return Response(AiJobSerializer(job).data, status=status.HTTP_202_ACCEPTED)
 
 

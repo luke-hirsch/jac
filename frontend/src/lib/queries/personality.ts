@@ -40,10 +40,9 @@ export type PersonalityRow = {
   style_no_antithesis: boolean;
   style_candidate_first: boolean;
   style_no_fit_claims: boolean;
-  writing_sample: string;
+  /** How the user writes, never what they wrote: theirs to edit, Claude's to write. */
   style_dossier: string;
-  sample_updated_at: string | null;
-  style_built_at: string | null;
+  style_updated_at: string | null;
   updated_at: string;
 };
 
@@ -74,6 +73,8 @@ export const MAX_ANECDOTE_TITLE_LEN = 120;
 export const MAX_STORY_LEN = 3000;
 export const MAX_SHOWS_LEN = 500;
 export const MAX_FITS_WHEN_LEN = 500;
+/** Mirrors spa/distill.py: the most of a pasted sample the style is described from. */
+export const MAX_SAMPLE_LEN = 6000;
 
 /* ---------- pure helpers (unit-tested) ---------- */
 
@@ -112,22 +113,13 @@ export function dossierState(
   return row.dossier.trim() ? "fresh" : "none";
 }
 
-/** Style-dossier freshness — mirrors PersonalityProfile.style_stale server-side.
- *  Generation rebuilds it automatically on the next run (ensure_style_dossier). */
-export function styleState(
-  row: Pick<
-    PersonalityRow,
-    "writing_sample" | "style_dossier" | "sample_updated_at" | "style_built_at"
-  >,
-): "none" | "stale" | "fresh" {
-  if (!row.writing_sample.trim()) return "none";
-  if (!row.style_dossier || !row.style_built_at) return "stale";
-  if (
-    row.sample_updated_at &&
-    Date.parse(row.sample_updated_at) > Date.parse(row.style_built_at)
-  )
-    return "stale";
-  return "fresh";
+/** Mirror of the rebuild view's check on a pasted sample: an error, or null. */
+export function validateSample(sample: string): string | null {
+  const text = sample.trim();
+  if (!text) return "Paste some text you wrote yourself.";
+  if (text.length > MAX_SAMPLE_LEN)
+    return `Keep it under ${MAX_SAMPLE_LEN} characters.`;
+  return null;
 }
 
 export function personalityHint(
@@ -162,7 +154,7 @@ export type LetterSettings = Pick<
   | "style_no_antithesis"
   | "style_candidate_first"
   | "style_no_fit_claims"
-  | "writing_sample"
+  | "style_dossier"
 >;
 
 export function useUpdateLetterSettings() {
@@ -190,16 +182,16 @@ export function useRebuildDossier() {
   });
 }
 
-/** Same endpoint as useRebuildDossier; kind="style" force-rebuilds the writing-style
- *  dossier (ensure_style_dossier) instead of the personality one. */
+/** Same endpoint as useRebuildDossier; kind="style" describes the writing style from a pasted
+ *  sample, which jac keeps only until the job ends. */
 export function useRebuildStyleDossier() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () =>
+    mutationFn: (sample: string) =>
       runAiJob(() =>
         api<AiJob<{ dossier: string }>>(`${URL}rebuild/`, {
           method: "POST",
-          body: JSON.stringify({ kind: "style" }),
+          body: JSON.stringify({ kind: "style", sample }),
         }),
       ),
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),

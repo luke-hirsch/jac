@@ -656,23 +656,42 @@ def save_anecdote(request, args):
     return {**anecdote_payload(anecdote), "before": before, "url": personality_url()}
 
 
+# What save_personality writes, by its own names: the dossier and the writing style.
+_PERSONALITY_FIELDS = {"dossier": "dossier", "style": "style_dossier"}
+
+
 def save_personality(request, args):
-    if "dossier" not in args:
+    data = {
+        field: args[name] for name, field in _PERSONALITY_FIELDS.items() if name in args
+    }
+    if not data:
         raise ToolError(
-            {"detail": "Send the `dossier`: the whole text, as it should read."}
+            {
+                "detail": "Send the `dossier`, the `style` or both: each the whole text, as "
+                "it should read."
+            }
         )
     profile = PersonalityProfile.objects.get(user=request.user)
-    before = {"dossier": profile.dossier}
+    before = {
+        name: getattr(profile, field) for name, field in _PERSONALITY_FIELDS.items()
+    }
     serializer = PersonalityProfileSerializer(
-        profile,
-        data={"dossier": args["dossier"]},
-        partial=True,
-        context={"request": request},
+        profile, data=data, partial=True, context={"request": request}
     )
     if not serializer.is_valid():
-        raise ToolError({"errors": serializer.errors})
+        errors = {
+            name: serializer.errors[field]
+            for name, field in _PERSONALITY_FIELDS.items()
+            if field in serializer.errors
+        }
+        raise ToolError({"errors": errors or serializer.errors})
     profile = serializer.save()
-    return {"dossier": profile.dossier, "before": before, "url": personality_url()}
+    return {
+        "dossier": profile.dossier,
+        "style": profile.style_dossier,
+        "before": before,
+        "url": personality_url(),
+    }
 
 
 # --- what tools/list shows ----------------------------------------------------------------------
@@ -955,6 +974,11 @@ _PERSONALITY = {
             "description": "Who the user is, without a single fact: traits, values, motives, "
             "how they work. The whole text, as it should read.",
         },
+        "style": {
+            **_TEXT,
+            "description": "How the user writes, never what they wrote: rhythm, register, "
+            "words, habits. The whole text, as it should read.",
+        },
     },
     "additionalProperties": False,
 }
@@ -976,7 +1000,7 @@ TOOLS = {
             "title": "Read the career",
             "description": "The user's career from jac (every entry with its id, contact "
             "details, letter defaults, the personality, the anecdotes cleared for telling, "
-            "writing sample) and the rules for writing a CV and a letter from it. Call it "
+            "writing style) and the rules for writing a CV and a letter from it. Call it "
             "first, once per conversation, and follow the rules it returns.",
             "inputSchema": _NO_ARGS,
             "annotations": _hints(read_only=True),
@@ -1151,9 +1175,10 @@ TOOLS = {
         {
             "title": "Read the personality",
             "description": "The user's anecdotes (every one, with its id and whether it may "
-            "be told) and the personality description written from them, with the rules for "
-            "adding and changing them with the user. Call it first when the user wants to "
-            "tell you about themselves, add a story or work on their personality.",
+            "be told), the personality description written from them and the writing style, "
+            "with the rules for adding and changing them with the user. Call it first when "
+            "the user wants to tell you about themselves, add a story or work on their "
+            "personality or their writing style.",
             "inputSchema": _NO_ARGS,
             "annotations": _hints(read_only=True),
         },
@@ -1174,9 +1199,9 @@ TOOLS = {
         save_personality,
         {
             "title": "Save the personality",
-            "description": "Write the personality description (`dossier`), only after the "
-            "user's yes. Answers with `before`, the text it replaced: saving it back undoes "
-            "the change.",
+            "description": "Write the personality description (`dossier`), the writing style "
+            "(`style`) or both, only after the user's yes. Answers with `before`, the texts "
+            "they replaced: saving them back undoes the change.",
             "inputSchema": _PERSONALITY,
             "annotations": _hints(read_only=False, destructive=True),
         },
