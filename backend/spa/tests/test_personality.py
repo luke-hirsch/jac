@@ -18,12 +18,12 @@ from celery.exceptions import SoftTimeLimitExceeded
 from django.apps import apps
 from django.contrib.auth.models import User
 from django.test import SimpleTestCase, TestCase
-from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from llm_connector.base import LLMTransportError, LLMUnavailable
+from llm_connector.models import AiJob
 from llm_connector.tasks import run_ai_job
-from spa.distill import PersonalityDistiller, StyleDistiller
+from spa.distill import MAX_SAMPLE_LEN, PersonalityDistiller, StyleDistiller
 from spa.models import (
     DEFAULT_STYLE_RULES,
     FIT_RULE,
@@ -311,15 +311,45 @@ class PersonalityAPITests(APITestCase):
         self.assertEqual(r.status_code, 400)
         self.assertIn("detail", r.data)
 
-    def test_rebuild_style_kind_force_distils(self):
+    def test_the_style_is_described_from_a_sample_that_isnt_kept(self):
+        job = self._rebuild(
+            "Short sentences.", kind="style", sample="A few paragraphs I wrote."
+        )
+        self.assertEqual(job["result"], {"dossier": "Short sentences."})
         prof = PersonalityProfile.objects.get(user=self.user)
-        prof.writing_sample = "A few paragraphs I wrote."
-        prof.sample_updated_at = timezone.now()
-        prof.save()
-        job = self._rebuild("Fresh style dossier.", kind="style")
-        self.assertEqual(job["result"], {"dossier": "Fresh style dossier."})
-        prof.refresh_from_db()
-        self.assertEqual(prof.style_dossier, "Fresh style dossier.")
+        self.assertEqual(prof.style_dossier, "Short sentences.")
+        self.assertIsNotNone(prof.style_updated_at)
+        self.assertIn("A few paragraphs I wrote.", self.prompt)
+        self.assertNotIn("sample", AiJob.objects.get(pk=job["id"]).payload)
+        self.assertFalse(hasattr(prof, "writing_sample"))
+
+    def test_a_style_rebuild_needs_a_sample(self):
+        for body in ({"kind": "style"}, {"kind": "style", "sample": "  "}):
+            with self.subTest(body=body), patch("spa.views.resolve_executor"):
+                r = self.client.post(f"{self.URL}rebuild/", body, format="json")
+                self.assertEqual(r.status_code, 400)
+                self.assertIn("sample", r.data)
+
+    def test_a_sample_is_capped(self):
+        with patch("spa.views.resolve_executor"):
+            r = self.client.post(
+                f"{self.URL}rebuild/",
+                {"kind": "style", "sample": "x" * (MAX_SAMPLE_LEN + 1)},
+                format="json",
+            )
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("sample", r.data)
+
+    def test_the_style_is_the_users_to_edit(self):
+        r = self.client.patch(
+            self.URL, {"style_dossier": " Short sentences. "}, format="json"
+        )
+        self.assertEqual(r.status_code, 200, r.data)
+        prof = PersonalityProfile.objects.get(user=self.user)
+        self.assertEqual(prof.style_dossier, "Short sentences.")
+        self.assertIsNotNone(prof.style_updated_at)
+        for gone in ("writing_sample", "sample_updated_at", "style_built_at"):
+            self.assertNotIn(gone, r.data)
 
     def test_rebuild_maps_executor_error_to_400(self):
         from llm_connector.conf import ExecutorError

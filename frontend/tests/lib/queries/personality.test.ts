@@ -2,12 +2,14 @@ import { describe, it, expect } from "vitest";
 import {
   MAX_ANECDOTE_TITLE_LEN,
   MAX_FITS_WHEN_LEN,
+  MAX_SAMPLE_LEN,
   MAX_SHOWS_LEN,
   MAX_STORY_LEN,
   dossierState,
   emptyAnecdote,
   personalityHint,
   validateAnecdote,
+  validateSample,
   type PersonalityRow,
 } from "@/lib/queries/personality";
 
@@ -30,10 +32,8 @@ function row(over: Partial<PersonalityRow> = {}): PersonalityRow {
     style_no_antithesis: true,
     style_candidate_first: true,
     style_no_fit_claims: true,
-    writing_sample: "",
     style_dossier: "",
-    sample_updated_at: null,
-    style_built_at: null,
+    style_updated_at: null,
     updated_at: "2026-07-12T00:00:00Z",
     ...over,
   };
@@ -120,5 +120,15 @@ describe("personalityHint", () => {
   });
   it("silent once there's a dossier", () => {
     expect(personalityHint(true, row({ dossier: "Calm." }))).toBeNull();
+  });
+});
+
+describe("validateSample (mirror of the rebuild view)", () => {
+  it("needs some text, up to the cap", () => {
+    expect(validateSample("  ")).toMatch(/paste/i);
+    expect(validateSample("x".repeat(MAX_SAMPLE_LEN + 1))).toMatch(
+      new RegExp(String(MAX_SAMPLE_LEN)),
+    );
+    expect(validateSample("x".repeat(MAX_SAMPLE_LEN))).toBeNull();
   });
 });

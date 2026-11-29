@@ -1378,9 +1378,11 @@ class CoverLetterPersonalityTests(TestCase):
 
     POSTING = SimpleNamespace(language="en", title="Engineer", posting_text="We hire.")
 
-    def _build(self, dossier):
+    def _build(self, dossier, style=""):
         user = make_user()
-        PersonalityProfile.objects.filter(user=user).update(dossier=dossier)
+        PersonalityProfile.objects.filter(user=user).update(
+            dossier=dossier, style_dossier=style
+        )
         cv = SimpleNamespace(
             _flatten_entries=lambda: [{"text": "Backend engineer at Acme"}]
         )
@@ -1398,6 +1400,10 @@ class CoverLetterPersonalityTests(TestCase):
     def test_the_writer_gets_the_stored_dossier(self):
         kwargs, _ = self._build("Calm and curious.")
         self.assertEqual(kwargs["personality_dossier"], "Calm and curious.")
+
+    def test_the_writer_gets_the_stored_style(self):
+        kwargs, _ = self._build("", style="Short sentences, no filler.")
+        self.assertEqual(kwargs["style_dossier"], "Short sentences, no filler.")
 
     def test_the_audit_counts_no_fact_from_the_dossier(self):
         _, sources = self._build("Grew up in Lübeck, led 40 people.")
@@ -1927,8 +1933,8 @@ class ReapStuckRunsTests(TestCase):
 
 @override_settings(HIRSCHAI=TEST_HIRSCHAI, LLM_LOGGING=False)
 class SampleCareerPipelineTests(TestCase):
-    """The sample has to carry a first run on its own: a fresh user has no personality answers and
-    no writing sample, so the CV facts are all the writer gets. Only the model is stubbed."""
+    """The sample has to carry a first run on its own: a fresh user has no personality and no
+    writing style, so the CV facts are all the writer gets. Only the model is stubbed."""
 
     def setUp(self):
         self.user = make_user()

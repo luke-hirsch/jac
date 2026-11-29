@@ -5130,6 +5130,17 @@ class ConnectorPersonalityTests(_McpCase):
         data, _ = self._call("get_career")
         self.assertIn("`fits_when`", data["rules"])
         self.assertIn("`get_personality`", data["rules"])
+        self.assertIn("`writing_style`", data["rules"])
+
+    def test_get_career_carries_the_writing_style_and_no_sample(self):
+        PersonalityProfile.objects.filter(user=self.user).update(
+            style_dossier="Short sentences, no filler."
+        )
+        career = self._career()
+        self.assertEqual(career["writing_style"], "Short sentences, no filler.")
+        self.assertNotIn("writing_sample", career)
+        data, _ = self._call("get_personality")
+        self.assertEqual(data["personality"]["style"], "Short sentences, no filler.")
 
     def test_get_personality_shows_every_anecdote_and_the_rules(self):
         data, is_error = self._call("get_personality")
@@ -5210,10 +5221,20 @@ class ConnectorPersonalityTests(_McpCase):
             "save_personality", {"dossier": "Calm under pressure."}
         )
         self.assertFalse(is_error, data)
-        self.assertEqual(data["before"], {"dossier": "Warm, steady, curious."})
+        self.assertEqual(
+            data["before"], {"dossier": "Warm, steady, curious.", "style": ""}
+        )
         prof = PersonalityProfile.objects.get(user=self.user)
         self.assertEqual(prof.dossier, "Calm under pressure.")
         self.assertIsNotNone(prof.dossier_updated_at)
+
+    def test_save_personality_writes_the_style_alone(self):
+        data, is_error = self._call("save_personality", {"style": "Short sentences."})
+        self.assertFalse(is_error, data)
+        prof = PersonalityProfile.objects.get(user=self.user)
+        self.assertEqual(prof.style_dossier, "Short sentences.")
+        self.assertIsNotNone(prof.style_updated_at)
+        self.assertEqual(prof.dossier, "Warm, steady, curious.")  # untouched
 
     def test_save_personality_refuses_nothing_and_too_much(self):
         data, is_error = self._call("save_personality", {})
