@@ -1,39 +1,28 @@
 import { describe, it, expect } from "vitest";
 import {
-  MAX_ANSWER_LEN,
-  MAX_QUESTION_LEN,
-  answeredCount,
-  answersDirty,
-  cleanAnswers,
+  MAX_ANECDOTE_TITLE_LEN,
+  MAX_FITS_WHEN_LEN,
+  MAX_SHOWS_LEN,
+  MAX_STORY_LEN,
   dossierState,
-  overlongAnswers,
+  emptyAnecdote,
   personalityHint,
-  validateQuestionPrompt,
+  validateAnecdote,
   type PersonalityRow,
 } from "@/lib/queries/personality";
 
 /**
- * Unit tests for the pure helpers behind the personality questionnaire page and the
- * generate-panel stub hint (`[frontend]-personality-questionnaire`). No DOM, no
- * network — per the frontend test layout the page component stays untested until
- * styling settles.
+ * Unit tests for the pure helpers behind the personality page (anecdotes and the dossier) and
+ * the generate panel's hint. No DOM, no network: per the frontend test layout the page
+ * component stays untested.
  */
 
 function row(over: Partial<PersonalityRow> = {}): PersonalityRow {
   return {
     id: 1,
-    answers: {},
     dossier: "",
-    questions: [
-      {
-        pk: 1,
-        slug: "flow",
-        prompt: "What do you lose track of time doing?",
-        editable: false,
-      },
-    ],
-    answers_updated_at: null,
-    dossier_built_at: null,
+    dossier_updated_at: null,
+    dossier_stale: false,
     letter_tone: "neutral",
     letter_focus: "balanced",
     style_rules: "",
@@ -50,71 +39,72 @@ function row(over: Partial<PersonalityRow> = {}): PersonalityRow {
   };
 }
 
-describe("cleanAnswers", () => {
-  it("trims and drops blank answers (mirror of the serializer)", () => {
+describe("validateAnecdote (mirror of AnecdoteSerializer)", () => {
+  it("passes a vibe-only anecdote with a title and a story", () => {
     expect(
-      cleanAnswers({ flow: "  code  ", admire: "   ", childhood: "" }),
-    ).toEqual({ flow: "code" });
+      validateAnecdote({
+        ...emptyAnecdote(),
+        title: "Grandmother",
+        story: "I cared for her.",
+      }),
+    ).toEqual({});
   });
-});
 
-describe("answeredCount", () => {
-  it("counts only non-blank answers", () => {
-    expect(answeredCount({ a: "x", b: "  ", c: "" })).toBe(1);
-    expect(answeredCount({})).toBe(0);
+  it("needs a title and a story, blank or not", () => {
+    const errors = validateAnecdote({
+      ...emptyAnecdote(),
+      title: "  ",
+      story: "",
+    });
+    expect(Object.keys(errors).sort()).toEqual(["story", "title"]);
   });
-});
 
-describe("overlongAnswers", () => {
-  it("flags only answers beyond the cap — exactly at the cap is fine", () => {
-    const at = "x".repeat(MAX_ANSWER_LEN);
-    const over = "x".repeat(MAX_ANSWER_LEN + 1);
-    expect(overlongAnswers({ a: at, b: over })).toEqual(["b"]);
+  it("asks a story when it fits", () => {
+    const draft = {
+      ...emptyAnecdote(),
+      title: "Highlands",
+      story: "I walked the trail.",
+      use: "story" as const,
+    };
+    expect(validateAnecdote(draft)).toHaveProperty("fits_when");
+    expect(
+      validateAnecdote({ ...draft, fits_when: "A Scottish employer." }),
+    ).toEqual({});
   });
-});
 
-describe("answersDirty", () => {
-  it("ignores blank-only edits (the server would drop them anyway)", () => {
-    expect(answersDirty({ flow: "code" }, { flow: "code", admire: "  " })).toBe(
-      false,
-    );
+  it("caps every field at the model's length", () => {
+    const errors = validateAnecdote({
+      title: "x".repeat(MAX_ANECDOTE_TITLE_LEN + 1),
+      story: "x".repeat(MAX_STORY_LEN + 1),
+      shows: "x".repeat(MAX_SHOWS_LEN + 1),
+      use: "story",
+      fits_when: "x".repeat(MAX_FITS_WHEN_LEN + 1),
+    });
+    expect(Object.keys(errors).sort()).toEqual([
+      "fits_when",
+      "shows",
+      "story",
+      "title",
+    ]);
   });
-  it("sees changed, added, and cleared answers", () => {
-    expect(answersDirty({ flow: "code" }, { flow: "music" })).toBe(true);
-    expect(answersDirty({}, { flow: "code" })).toBe(true);
-    expect(answersDirty({ flow: "code" }, { flow: "" })).toBe(true);
+
+  it("starts a new anecdote vibe-only", () => {
+    expect(emptyAnecdote().use).toBe("vibe");
   });
 });
 
 describe("dossierState", () => {
-  it("none without any answers — nothing to distil", () => {
+  it("none without a dossier and nothing to write it from", () => {
     expect(dossierState(row())).toBe("none");
-    expect(dossierState(row({ dossier: "leftover text" }))).toBe("none");
   });
-  it("stale when answers exist but the dossier is missing or outdated", () => {
-    expect(dossierState(row({ answers: { flow: "code" } }))).toBe("stale");
-    expect(
-      dossierState(
-        row({
-          answers: { flow: "code" },
-          dossier: "d",
-          dossier_built_at: "2026-07-01T00:00:00Z",
-          answers_updated_at: "2026-07-02T00:00:00Z",
-        }),
-      ),
-    ).toBe("stale");
+  it("stale when an anecdote says more than the dossier, written or not", () => {
+    expect(dossierState(row({ dossier_stale: true }))).toBe("stale");
+    expect(dossierState(row({ dossier: "d", dossier_stale: true }))).toBe(
+      "stale",
+    );
   });
-  it("fresh when the dossier postdates the answers", () => {
-    expect(
-      dossierState(
-        row({
-          answers: { flow: "code" },
-          dossier: "d",
-          answers_updated_at: "2026-07-01T00:00:00Z",
-          dossier_built_at: "2026-07-02T00:00:00Z",
-        }),
-      ),
-    ).toBe("fresh");
+  it("fresh when there's a dossier and nothing newer", () => {
+    expect(dossierState(row({ dossier: "d" }))).toBe("fresh");
   });
 });
 
@@ -123,28 +113,12 @@ describe("personalityHint", () => {
     expect(personalityHint(false, row())).toBeNull();
     expect(personalityHint(true, undefined)).toBeNull();
   });
-  it("nags when ticked with zero answers — the letter can't reflect them", () => {
+  it("nags when there's no personality yet: the letter can't reflect it", () => {
     const hint = personalityHint(true, row());
     expect(hint).toMatch(/reflect who you are/i);
-    expect(hint).toMatch(/questionnaire/i);
+    expect(hint).toMatch(/anecdote/i);
   });
-  it("silent once any answer exists", () => {
-    expect(personalityHint(true, row({ answers: { flow: "code" } }))).toBeNull();
-  });
-});
-
-describe("validateQuestionPrompt", () => {
-  it("rejects an empty or whitespace-only prompt", () => {
-    expect(validateQuestionPrompt("")).toMatch(/prompt/i);
-    expect(validateQuestionPrompt("   ")).toMatch(/prompt/i);
-  });
-  it("rejects a prompt over the cap — exactly at the cap is fine", () => {
-    expect(validateQuestionPrompt("x".repeat(MAX_QUESTION_LEN + 1))).toMatch(
-      new RegExp(String(MAX_QUESTION_LEN)),
-    );
-    expect(validateQuestionPrompt("x".repeat(MAX_QUESTION_LEN))).toBeNull();
-  });
-  it("accepts a normal question", () => {
-    expect(validateQuestionPrompt("What drives you?")).toBeNull();
+  it("silent once there's a dossier", () => {
+    expect(personalityHint(true, row({ dossier: "Calm." }))).toBeNull();
   });
 });

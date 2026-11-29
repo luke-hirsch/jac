@@ -63,20 +63,31 @@ from jac.serializers import (
 )
 from jac.skill import (
     RULES_DIR,
+    anecdote_payload,
     application_payload,
     application_summary,
     application_url,
     career_index,
     career_payload,
+    personality_payload,
+    personality_url,
     portfolio_block,
     portfolio_link,
     portfolio_payload,
     portfolio_standard,
     save_application,
 )
-from spa.models import PersonalityProfile, PortfolioBlock, PortfolioLink, UserProfile
+from spa.models import (
+    Anecdote,
+    PersonalityProfile,
+    PortfolioBlock,
+    PortfolioLink,
+    UserProfile,
+)
 from spa.portfolio import standard_page, standard_page_for, standard_page_url
 from spa.serializers import (
+    AnecdoteSerializer,
+    PersonalityProfileSerializer,
     PortfolioBlockSerializer,
     PortfolioLinkSerializer,
     PortfolioStandardSerializer,
@@ -127,7 +138,9 @@ INSTRUCTIONS = (
     "also show the PDF preview in the chat. For the user's public portfolio (its standard "
     "page, its links and its blocks), call `get_portfolio` first: it brings the portfolio and "
     "the rules for changing it. A change goes live at once, so make it only after the user's "
-    "yes, and only a token the user allowed can make one."
+    "yes, and only a token the user allowed can make one. For the user's personality (their "
+    "anecdotes and the description of who they are), call `get_personality` first: it brings "
+    "them and the rules for adding to them."
 )
 
 
@@ -595,6 +608,73 @@ def save_portfolio_page(request, args):
     return {**portfolio_link(link), "before": before}
 
 
+_ANECDOTE_ID_RE = re.compile(r"^(?:anecdote:)?(\d+)$")
+_ANECDOTE_FIELDS = ("title", "story", "shows", "use", "fits_when")
+
+
+def get_personality(request, args):
+    return {
+        "rules": rules("personality"),
+        "personality": personality_payload(request.user),
+    }
+
+
+def _anecdote(request, ref) -> Anecdote:
+    m = _ANECDOTE_ID_RE.match(str(ref)) if isinstance(ref, (str, int)) else None
+    anecdote = (
+        Anecdote.objects.filter(pk=int(m.group(1)), user=request.user).first()
+        if m and not isinstance(ref, bool)
+        else None
+    )
+    if anecdote is None:
+        # Someone else's id reads like a missing one.
+        raise ToolError(
+            {"detail": f"There is no anecdote {ref}. `get_personality` shows yours."}
+        )
+    return anecdote
+
+
+def save_anecdote(request, args):
+    anecdote = before = None
+    if "id" in args:
+        anecdote = _anecdote(request, args["id"])
+        before = anecdote_payload(anecdote)
+    if args.get("delete"):
+        if anecdote is None or set(args) - {"id", "delete"}:
+            raise ToolError(
+                {"detail": "`delete: true` takes the anecdote's `id` and nothing else."}
+            )
+        anecdote.delete()
+        return {"deleted": before["id"], "before": before, "url": personality_url()}
+    data = {field: args[field] for field in _ANECDOTE_FIELDS if field in args}
+    serializer = AnecdoteSerializer(
+        anecdote, data=data, partial=anecdote is not None, context={"request": request}
+    )
+    if not serializer.is_valid():
+        raise ToolError({"errors": serializer.errors})
+    anecdote = serializer.save()
+    return {**anecdote_payload(anecdote), "before": before, "url": personality_url()}
+
+
+def save_personality(request, args):
+    if "dossier" not in args:
+        raise ToolError(
+            {"detail": "Send the `dossier`: the whole text, as it should read."}
+        )
+    profile = PersonalityProfile.objects.get(user=request.user)
+    before = {"dossier": profile.dossier}
+    serializer = PersonalityProfileSerializer(
+        profile,
+        data={"dossier": args["dossier"]},
+        partial=True,
+        context={"request": request},
+    )
+    if not serializer.is_valid():
+        raise ToolError({"errors": serializer.errors})
+    profile = serializer.save()
+    return {"dossier": profile.dossier, "before": before, "url": personality_url()}
+
+
 # --- what tools/list shows ----------------------------------------------------------------------
 
 _NO_ARGS = {"type": "object", "properties": {}, "additionalProperties": False}
@@ -829,6 +909,57 @@ _PAGE = {
 }
 
 
+_ANECDOTE = {
+    "type": "object",
+    "properties": {
+        "id": {
+            "type": ["string", "integer"],
+            "description": "An anecdote's id (anecdote:4), to change or delete it: then only "
+            "what you send changes. Leave it out to create one.",
+        },
+        "title": {**_TEXT, "description": "A few words to find it by."},
+        "story": {
+            **_TEXT,
+            "description": "The story as the user tells it, in their words. The only place "
+            "its facts live.",
+        },
+        "shows": {
+            **_TEXT,
+            "description": "What it says about the user without any fact from it: values, "
+            "how they work, what drives them. The personality is written from these lines.",
+        },
+        "use": {
+            "type": "string",
+            "enum": list(Anecdote.Use.values),
+            "description": "vibe (the default): never told in a letter, only what it shows "
+            "reaches one. story: may open a letter for a posting `fits_when` matches.",
+        },
+        "fits_when": {
+            **_TEXT,
+            "description": "For a story: the employers, sectors or places it opens a letter "
+            "for. Required for a story.",
+        },
+        "delete": {
+            "type": "boolean",
+            "description": "true: delete the anecdote for good. With the `id` alone.",
+        },
+    },
+    "additionalProperties": False,
+}
+
+_PERSONALITY = {
+    "type": "object",
+    "properties": {
+        "dossier": {
+            **_TEXT,
+            "description": "Who the user is, without a single fact: traits, values, motives, "
+            "how they work. The whole text, as it should read.",
+        },
+    },
+    "additionalProperties": False,
+}
+
+
 def _hints(*, read_only: bool, destructive: bool = False, idempotent: bool = False):
     return {
         "readOnlyHint": read_only,
@@ -844,9 +975,9 @@ TOOLS = {
         {
             "title": "Read the career",
             "description": "The user's career from jac (every entry with its id, contact "
-            "details, letter defaults, personality answers, writing sample) and the rules "
-            "for writing a CV and a letter from it. Call it first, once per conversation, "
-            "and follow the rules it returns.",
+            "details, letter defaults, the personality, the anecdotes cleared for telling, "
+            "writing sample) and the rules for writing a CV and a letter from it. Call it "
+            "first, once per conversation, and follow the rules it returns.",
             "inputSchema": _NO_ARGS,
             "annotations": _hints(read_only=True),
         },
@@ -1012,6 +1143,41 @@ TOOLS = {
             "live at once, so only after the user's yes. Answers with the page, `before` "
             "(what it replaced, null for a new one) and the `url` to give the user.",
             "inputSchema": _PAGE,
+            "annotations": _hints(read_only=False, destructive=True),
+        },
+    ),
+    "get_personality": (
+        get_personality,
+        {
+            "title": "Read the personality",
+            "description": "The user's anecdotes (every one, with its id and whether it may "
+            "be told) and the personality description written from them, with the rules for "
+            "adding and changing them with the user. Call it first when the user wants to "
+            "tell you about themselves, add a story or work on their personality.",
+            "inputSchema": _NO_ARGS,
+            "annotations": _hints(read_only=True),
+        },
+    ),
+    "save_anecdote": (
+        save_anecdote,
+        {
+            "title": "Save an anecdote",
+            "description": "Create an anecdote, change one by its `id` (only what you send "
+            "changes) or delete it (`id` and `delete: true`), only after the user's yes. "
+            "Answers with the anecdote and `before` (what it replaced, null for a new one: "
+            "saving it back undoes the change).",
+            "inputSchema": _ANECDOTE,
+            "annotations": _hints(read_only=False, destructive=True),
+        },
+    ),
+    "save_personality": (
+        save_personality,
+        {
+            "title": "Save the personality",
+            "description": "Write the personality description (`dossier`), only after the "
+            "user's yes. Answers with `before`, the text it replaced: saving it back undoes "
+            "the change.",
+            "inputSchema": _PERSONALITY,
             "annotations": _hints(read_only=False, destructive=True),
         },
     ),

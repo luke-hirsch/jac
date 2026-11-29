@@ -4,7 +4,6 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
@@ -16,48 +15,54 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  MAX_ANSWER_LEN,
+  MAX_DOSSIER_LEN,
   MAX_STYLE_RULES_LEN,
-  answeredCount,
-  answersDirty,
-  cleanAnswers,
   dossierState,
-  overlongAnswers,
-  useCreateQuestion,
-  useDeleteQuestion,
+  useAnecdotes,
+  useDeleteAnecdote,
   usePersonality,
   useRebuildDossier,
   useRebuildStyleDossier,
-  useUpdateAnswers,
-  validateQuestionPrompt,
   TONE_OPTIONS,
   FOCUS_OPTIONS,
   type LetterTone,
   type LetterFocus,
+  type Anecdote,
   type LetterSettings,
   styleState,
   useUpdateLetterSettings,
 } from "@/lib/queries/personality";
 import { SectionTitle } from "@/components/heading";
+import { AnecdoteEditor } from "@/components/personality/anecdote-editor";
 
 export const Route = createFileRoute("/_authenticated/account/personality")({
   component: PersonalityPage,
 });
 
 const STATE_LABEL = {
-  none: "no dossier yet",
-  stale: "rebuilds on the next generation",
+  none: "not written yet",
+  stale: "your anecdotes say more",
   fresh: "up to date",
 } as const;
 
+/** Where to start, when there's nothing yet: the questions the old questionnaire asked. */
+const IDEAS = [
+  "What do you lose track of time doing?",
+  "Where did you grow up, and what did you see there?",
+  "What's a rule you happily break?",
+  "What's a small thing you're disproportionately proud of?",
+  "What problem can you not stop thinking about?",
+];
+
 function PersonalityPage() {
   const personality = usePersonality();
-  const update = useUpdateAnswers();
+  const anecdotes = useAnecdotes();
+  const deleteAnecdote = useDeleteAnecdote();
   const rebuild = useRebuildDossier();
   const rebuildStyle = useRebuildStyleDossier();
-  const createQuestion = useCreateQuestion();
-  const deleteQuestion = useDeleteQuestion();
   const settings = useUpdateLetterSettings();
+  // Its own mutation, so saving the dossier doesn't show the other buttons as saving.
+  const dossierSave = useUpdateLetterSettings();
   // Its own mutation, so saving the rules doesn't show the sample's button as saving.
   const rulesSave = useUpdateLetterSettings();
   const [sample, setSample] = useState<string | null>(null);
@@ -68,19 +73,20 @@ function PersonalityPage() {
     setRules(personality.data.style_rules);
   // Seeded from the server once; refetches must not clobber edits (adjust-state-
   // during-render, same pattern as the content card's server re-seed).
-  const [draft, setDraft] = useState<Record<string, string> | null>(null);
-  const [newQuestion, setNewQuestion] = useState("");
-  if (personality.data && draft === null) setDraft(personality.data.answers);
+  const [dossier, setDossier] = useState<string | null>(null);
+  if (personality.data && dossier === null)
+    setDossier(personality.data.dossier);
+  // The anecdote being edited: null when the dialog is closed, "new" for a new one.
+  const [editing, setEditing] = useState<Anecdote | "new" | null>(null);
 
-  if (!personality.data || draft === null)
+  if (!personality.data || dossier === null || !anecdotes.data)
     return <p className="text-sm">loading…</p>;
   const row = personality.data;
+  const list = anecdotes.data;
 
-  const overlong = overlongAnswers(draft);
-  const dirty = answersDirty(row.answers, draft);
   const state = dossierState(row);
-  const answered = answeredCount(draft);
-  const newQuestionError = validateQuestionPrompt(newQuestion);
+  const dossierDirty = dossier.trim() !== row.dossier.trim();
+  const showsSomething = list.some((a) => a.shows.trim());
 
   const styleFresh = styleState(row);
   const sampleDirty =
@@ -114,17 +120,40 @@ function PersonalityPage() {
       },
     );
   }
-  function onSave() {
-    update.mutate(cleanAnswers(draft!), {
-      onSuccess: () => toast.success("Answers saved"),
-      onError: () => toast.error("Could not save the answers"),
-    });
+  function saveDossier() {
+    dossierSave.mutate(
+      { dossier: (dossier ?? "").trim() },
+      {
+        onSuccess: (saved) => {
+          setDossier(saved.dossier);
+          toast.success("Personality saved");
+        },
+        onError: () => toast.error("Could not save the personality"),
+      },
+    );
   }
 
   function onRebuild() {
     rebuild.mutate(undefined, {
-      onSuccess: () => toast.success("Dossier rebuilt"),
-      onError: () => toast.error("Could not rebuild the dossier"),
+      onSuccess: (result) => {
+        const text = result.dossier ?? "";
+        if (!text) {
+          toast.error("Nothing came back: the personality stays as it was");
+          return;
+        }
+        setDossier(text);
+        toast.success("Personality written from your anecdotes");
+      },
+      onError: () => toast.error("Could not write the personality"),
+    });
+  }
+
+  function onDelete(anecdote: Anecdote) {
+    if (!confirm(`Delete "${anecdote.title}"? It can't be brought back.`))
+      return;
+    deleteAnecdote.mutate(anecdote.id, {
+      onSuccess: () => toast.success("Anecdote deleted"),
+      onError: () => toast.error("Could not delete the anecdote"),
     });
   }
 
@@ -135,113 +164,122 @@ function PersonalityPage() {
     });
   }
 
-  function onAddQuestion() {
-    if (validateQuestionPrompt(newQuestion)) return;
-    createQuestion.mutate(newQuestion.trim(), {
-      onSuccess: () => {
-        setNewQuestion("");
-        toast.success("Question added");
-      },
-      onError: () => toast.error("Could not add the question"),
-    });
-  }
-
-  function onDeleteQuestion(pk: number, slug: string) {
-    deleteQuestion.mutate(pk, {
-      onSuccess: () => {
-        // Drop any local draft answer for the removed question so it can't be re-sent.
-        setDraft((d) => {
-          if (!d) return d;
-          const { [slug]: _gone, ...rest } = d;
-          return rest;
-        });
-        toast.success("Question removed");
-      },
-      onError: () => toast.error("Could not remove the question"),
-    });
-  }
-
   return (
     <div className="space-y-5">
       <div>
         <SectionTitle>Personality</SectionTitle>
         <p className="text-sm text-muted-foreground">
-          Oblique and work-values questions — answer the ones that spark
-          something (about five to eight is plenty, one tweet each). A model
-          distils them into the dossier the cover letter's personal paragraph
-          grounds "you" in. Add your own questions at the bottom.
+          Anecdotes are stories from your life, in your words. Each one says
+          what it shows about you, and that is what your letters draw on. Only
+          the ones you mark as a story are ever told, and only to a reader they
+          fit. Claude can collect them with you through the connector: ask it to
+          interview you.
         </p>
       </div>
 
-      <div className="space-y-4">
-        {row.questions.map((q) => {
-          const value = draft[q.slug] ?? "";
-          const over = value.trim().length > MAX_ANSWER_LEN;
-          return (
-            <div key={q.slug} className="space-y-1">
-              <div className="flex items-center gap-2">
-                <Label htmlFor={`q-${q.slug}`}>{q.prompt}</Label>
-                {q.editable && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-6 px-2 text-xs text-muted-foreground"
-                    onClick={() => onDeleteQuestion(q.pk, q.slug)}
-                    disabled={deleteQuestion.isPending}
-                  >
-                    Remove
-                  </Button>
-                )}
-              </div>
-              <Textarea
-                id={`q-${q.slug}`}
-                value={value}
-                rows={2}
-                onChange={(e) =>
-                  setDraft({ ...draft, [q.slug]: e.target.value })
-                }
-              />
-              <p
-                className={`text-xs ${over ? "text-destructive" : "text-muted-foreground"}`}
-              >
-                {value.trim().length}/{MAX_ANSWER_LEN}
-              </p>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="flex items-end gap-2">
-        <div className="flex-1 space-y-1">
-          <Label htmlFor="new-question">Add your own question</Label>
-          <Input
-            id="new-question"
-            value={newQuestion}
-            placeholder="e.g. What does a great week at work look like for you?"
-            onChange={(e) => setNewQuestion(e.target.value)}
-          />
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-medium">Anecdotes</h3>
+          <span className="text-xs text-muted-foreground">{list.length}</span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="ml-auto"
+            onClick={() => setEditing("new")}
+          >
+            Add an anecdote
+          </Button>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={onAddQuestion}
-          disabled={!!newQuestionError || createQuestion.isPending}
-        >
-          {createQuestion.isPending ? "Adding…" : "Add"}
-        </Button>
+        {list.length === 0 ? (
+          <div className="space-y-1 text-sm text-muted-foreground">
+            <p>None yet. Somewhere to start:</p>
+            <ul className="list-inside list-disc">
+              {IDEAS.map((idea) => (
+                <li key={idea}>{idea}</li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <ul className="divide-y border">
+            {list.map((a) => (
+              <li key={a.id} className="space-y-1 p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-medium">{a.title}</span>
+                  <Badge variant={a.use === "story" ? "default" : "outline"}>
+                    {a.use === "story" ? "Story" : "Vibe only"}
+                  </Badge>
+                  <div className="ml-auto flex gap-1">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setEditing(a)}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => onDelete(a)}
+                      disabled={deleteAnecdote.isPending}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  {a.shows || "Doesn't say yet what it shows."}
+                </p>
+                {a.use === "story" && (
+                  <p className="text-xs text-muted-foreground">
+                    Fits when: {a.fits_when}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {editing !== null && (
+          <AnecdoteEditor
+            key={editing === "new" ? "new" : editing.id}
+            anecdote={editing === "new" ? null : editing}
+            open
+            onOpenChange={(open) => !open && setEditing(null)}
+          />
+        )}
       </div>
 
-      <div className="flex items-center gap-3">
-        <Button
-          onClick={onSave}
-          disabled={!dirty || overlong.length > 0 || update.isPending}
-        >
-          {update.isPending ? "Saving…" : "Save answers"}
-        </Button>
-        <span className="text-xs text-muted-foreground">
-          {answered} of {row.questions.length} answered
-        </span>
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-medium">Who you are</h3>
+          <Badge variant="outline">{STATE_LABEL[state]}</Badge>
+        </div>
+        <Textarea
+          id="dossier"
+          value={dossier}
+          rows={5}
+          maxLength={MAX_DOSSIER_LEN}
+          placeholder="Your traits, values, motives and how you work, in a few sentences."
+          onChange={(e) => setDossier(e.target.value)}
+        />
+        <p className="text-xs text-muted-foreground">
+          No facts in here: no names, places, employers or dates. Every letter
+          leans on it for tone and emphasis, none quotes it.
+        </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            onClick={saveDossier}
+            disabled={!dossierDirty || dossierSave.isPending}
+          >
+            {dossierSave.isPending ? "Saving…" : "Save"}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={onRebuild}
+            disabled={!showsSomething || rebuild.isPending}
+          >
+            {rebuild.isPending ? "Writing…" : "Write it from my anecdotes"}
+          </Button>
+        </div>
       </div>
       <Separator />
 
@@ -410,34 +448,6 @@ function PersonalityPage() {
             </p>
           )}
         </div>
-      </div>
-      <Separator />
-
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-medium">Dossier</h3>
-          <Badge variant="outline">{STATE_LABEL[state]}</Badge>
-          <div className="ml-auto flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={onRebuild}
-              disabled={state === "none" || rebuild.isPending}
-            >
-              {rebuild.isPending ? "Rebuilding…" : "Rebuild now"}
-            </Button>
-          </div>
-        </div>
-        {row.dossier ? (
-          <p className="whitespace-pre-wrap rounded-sm border bg-muted/40 p-3 text-sm">
-            {row.dossier}
-          </p>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            No dossier yet — save some answers first. It is built automatically
-            on the next generation, or on demand here (one LLM call).
-          </p>
-        )}
       </div>
     </div>
   );

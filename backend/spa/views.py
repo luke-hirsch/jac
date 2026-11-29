@@ -25,11 +25,12 @@ from lukehirsch.storage import delete_on_commit
 from lukehirsch.throttling import UploadThrottle
 from spa.captcha import REFUSED, check_captcha, new_challenge
 from spa.models import (
+    Anecdote,
     PersonalityProfile,
-    PersonalityQuestion,
     PortfolioBlock,
     PortfolioLink,
     UserProfile,
+    anecdote_shows,
 )
 from spa.portfolio import (
     brand_for,
@@ -42,9 +43,9 @@ from spa.portfolio import (
     standard_page_for,
 )
 from spa.serializers import (
+    AnecdoteSerializer,
     CaptchaSerializer,
     PersonalityProfileSerializer,
-    PersonalityQuestionSerializer,
     PortfolioBlockSerializer,
     PortfolioLinkSerializer,
     PortfolioPersonaliseSerializer,
@@ -120,7 +121,8 @@ class PersonalityProfileView(generics.RetrieveUpdateAPIView):
 class PersonalityDossierRebuildView(APIView):
     """POST: queue a forced rebuild of a dossier; answers 202 and the page polls the job, whose
     result is `{dossier}`. Body {kind}: "style" rebuilds the writing-style dossier, anything else
-    the personality dossier. Optional {provider, model}; blank = the user's default executor."""
+    the personality dossier, written from what the anecdotes show (400 while none shows
+    anything). Optional {provider, model}; blank = the user's default executor."""
 
     permission_classes = [IsAuthenticated]
     throttle_classes = [ScopedRateThrottle]
@@ -140,6 +142,14 @@ class PersonalityDossierRebuildView(APIView):
             if request.data.get("kind") == "style"
             else "personality_dossier"
         )
+        if kind == "personality_dossier" and not anecdote_shows(request.user):
+            return Response(
+                {
+                    "detail": "No anecdote says what it shows yet: the dossier is written "
+                    "from those lines."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         job = start_ai_job(
             kind,
             user=request.user,
@@ -148,33 +158,28 @@ class PersonalityDossierRebuildView(APIView):
         return Response(AiJobSerializer(job).data, status=status.HTTP_202_ACCEPTED)
 
 
-class PersonalityQuestionListCreateView(generics.ListCreateAPIView):
-    """GET the user's visible questions (system defaults + own); POST adds one of the user's
-    own. Small list — pagination off, so the response is a plain array matching the shape
-    embedded in the personality endpoint."""
+class AnecdoteListCreateView(generics.ListCreateAPIView):
+    """GET the user's anecdotes, POST adds one. A short list: pagination off."""
 
-    serializer_class = PersonalityQuestionSerializer
+    serializer_class = AnecdoteSerializer
     permission_classes = [IsAuthenticated]
     pagination_class = None
 
     def get_queryset(self):
-        return PersonalityQuestion.objects.for_user(self.request.user)  # type: ignore
+        return Anecdote.objects.filter(user=self.request.user)
 
 
-class PersonalityQuestionDetailView(generics.RetrieveUpdateDestroyAPIView):
-    """PATCH/DELETE a question the user OWNS. System defaults are read-only: they are absent
-    from this queryset, so addressing one 404s (no guard needed)."""
-
-    serializer_class = PersonalityQuestionSerializer
+class AnecdoteDetailView(generics.RetrieveUpdateDestroyAPIView):
+    serializer_class = AnecdoteSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return PersonalityQuestion.objects.filter(user=self.request.user)
+        return Anecdote.objects.filter(user=self.request.user)
 
 
 class PortfolioBlockListCreateView(generics.ListCreateAPIView):
     """Owner CRUD over portfolio blocks. Small list — pagination off, like the
-    personality questions. Multipart for the image field (the avatar-upload pattern)."""
+    anecdotes. Multipart for the image field (the avatar-upload pattern)."""
 
     serializer_class = PortfolioBlockSerializer
     permission_classes = [IsAuthenticated]

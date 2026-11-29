@@ -80,6 +80,7 @@ from llm_connector.base import WAITING_STAGE, LLMTransportError, LLMUnavailable
 from llm_connector.client import _compute_wait
 from llm_connector.executor import Executor
 from llm_connector.tests._helpers import FakeAdapter
+from spa.models import PersonalityProfile
 
 from ._helpers import TEST_HIRSCHAI, _muted, fake_row, make_application, make_user
 
@@ -1369,6 +1370,46 @@ class CoverLetterRegisterBuildTests(TestCase):
         self.assertEqual(kwargs["address_form"], "")
         self.assertEqual(result["register"], {"form": "", "leaks": []})
         self.assertEqual(result["closing"], "Yours sincerely,")
+
+
+class CoverLetterPersonalityTests(TestCase):
+    """The personality a run hands its writer: the stored dossier as it is, never a fresh
+    distillation, and never a source the grounding audit counts facts from."""
+
+    POSTING = SimpleNamespace(language="en", title="Engineer", posting_text="We hire.")
+
+    def _build(self, dossier):
+        user = make_user()
+        PersonalityProfile.objects.filter(user=user).update(dossier=dossier)
+        cv = SimpleNamespace(
+            _flatten_entries=lambda: [{"text": "Backend engineer at Acme"}]
+        )
+        with (
+            patch("jac.cover_letter.CoverLetterWriter") as writer,
+            patch("jac.cover_letter.FaithfulnessCheck") as check,
+            patch("spa.distill.complete") as distil,
+        ):
+            writer.return_value.write.return_value = " ".join(["Word"] * 200)
+            check.return_value.critique.return_value = {"count": 0, "claims": []}
+            CoverLetter(user, self.POSTING, cv, executor=TOWER).build()
+        distil.assert_not_called()
+        return writer.call_args.kwargs, check.call_args.args[1]
+
+    def test_the_writer_gets_the_stored_dossier(self):
+        kwargs, _ = self._build("Calm and curious.")
+        self.assertEqual(kwargs["personality_dossier"], "Calm and curious.")
+
+    def test_the_audit_counts_no_fact_from_the_dossier(self):
+        _, sources = self._build("Grew up in Lübeck, led 40 people.")
+        self.assertIn("Backend engineer at Acme", sources)
+        self.assertNotIn("Lübeck", sources)
+        self.assertNotIn("PERSONALITY", sources)
+
+    def test_the_audit_leaves_traits_and_motivation_alone(self):
+        self.assertIn(
+            "Traits, values, motivations and working style are not checkable facts",
+            FaithfulnessCheck._INSTRUCTION,
+        )
 
 
 class EditorWritingRulesTests(TestCase):

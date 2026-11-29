@@ -7,29 +7,28 @@ logger = logging.getLogger(__name__)
 
 
 class PersonalityDistiller:
-    """Turn raw questionnaire answers into a compact, reusable personality dossier (1 LLM call).
+    """Turn what the user's anecdotes show into the personality dossier (1 LLM call).
 
-    Output is free prose (not line-format): a short factual character sketch the paragraph writer
-    can draw on. Any failure -> '' so callers fall back to no personal paragraph.
+    It reads the anecdotes' `shows` lines only, never their stories: the facts stay where they
+    are, and the dossier comes out as traits, values and motives a writer can lean on without
+    citing. Free prose out; any failure -> '' so the caller keeps the dossier it had.
     """
 
     _INSTRUCTION = (
-        "Below are a candidate's own answers to a short questionnaire about how they work and what "
-        "they value. Distil them into a compact 'personality dossier': 4-6 sentences capturing their "
-        "values, working style, motivations, and what they look for in an employer. Write positiv AND factual, "
-        "third-person prose grounded ONLY in the answers — invent nothing, add no skills or "
-        "achievements. No headers, no markdown, no preamble."
+        "Below are notes on what a candidate's own stories show about them: their values, how "
+        "they work, what drives them. Write a compact personality description from them: 4 to 6 "
+        "sentences, third person, plain and warm, the way a friend who knows their work would put "
+        "it. It holds no facts: no names, places, employers, job titles, dates, numbers, events "
+        "or stories, only traits, values, motivations and working style. Invent nothing beyond "
+        "the notes. No headers, no markdown, no preamble."
     )
 
-    def __init__(self, answers: dict, *, labels: dict | None = None, executor):
-        self.answers = answers or {}
-        self.labels = (
-            labels or {}
-        )  # {slug: prompt}; falls back to the slug when missing
+    def __init__(self, shows: list[str], *, executor):
+        self.shows = [line.strip() for line in shows or [] if (line or "").strip()]
         self.executor = executor
 
     def distill(self) -> str:
-        if not any(self.answers.values()):
+        if not self.shows:
             return ""
         try:
             raw = complete(prompt=self._prompt(), executor=self.executor)
@@ -41,12 +40,8 @@ class PersonalityDistiller:
         return (raw or "").strip()
 
     def _prompt(self) -> str:
-        blocks = "\n\n".join(
-            f"Q: {self.labels.get(qid, qid)}\nA: {ans}"
-            for qid, ans in self.answers.items()
-            if ans
-        )
-        return f"{self._INSTRUCTION}\n\n{blocks}\n\nDOSSIER:"
+        notes = "\n".join(f"- {line}" for line in self.shows)
+        return f"{self._INSTRUCTION}\n\nNOTES:\n{notes}\n\nDESCRIPTION:"
 
 
 class StyleDistiller:

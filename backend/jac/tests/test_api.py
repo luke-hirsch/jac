@@ -75,7 +75,7 @@ from llm_connector.models import AiJob, LLMConfig
 from llm_connector.tasks import run_ai_job
 from llm_connector.tests._helpers import ANTHROPIC_MODELS
 from lukehirsch.test_media import own_media_roots
-from spa.models import PersonalityProfile, PortfolioBlock, PortfolioLink
+from spa.models import Anecdote, PersonalityProfile, PortfolioBlock, PortfolioLink
 from spa.portfolio import (
     portfolio_home_url,
     public_portfolio_url,
@@ -4969,6 +4969,9 @@ class McpProtocolTests(_McpCase):
                 "get_portfolio",
                 "save_portfolio_block",
                 "save_portfolio_page",
+                "get_personality",
+                "save_anecdote",
+                "save_personality",
             },
         )
         for tool in tools:
@@ -4988,12 +4991,17 @@ class McpProtocolTests(_McpCase):
                 "application_preview",
                 "list_career_changes",
                 "get_portfolio",
+                "get_personality",
             },
         )
 
     def test_the_instructions_name_the_portfolio(self):
         r = self._rpc("initialize", {"protocolVersion": "2025-06-18"})
         self.assertIn("`get_portfolio`", r.json()["result"]["instructions"])
+
+    def test_the_instructions_name_the_personality(self):
+        r = self._rpc("initialize", {"protocolVersion": "2025-06-18"})
+        self.assertIn("`get_personality`", r.json()["result"]["instructions"])
 
     def test_an_unknown_tool_is_invalid_params(self):
         body = self._rpc("tools/call", {"name": "drop_tables"}).json()
@@ -5074,6 +5082,145 @@ class McpAuthTests(_McpCase):
             with self.subTest(url=url):
                 r = self.client.get(url, HTTP_AUTHORIZATION=f"Bearer {self.key}")
                 self.assertIn(r.status_code, (401, 403))
+
+
+class ConnectorPersonalityTests(_McpCase):
+    """The personality through the connector: the anecdotes and the dossier Claude reads and
+    writes, and what a letter gets from them."""
+
+    def setUp(self):
+        super().setUp()
+        self.vibe = Anecdote.objects.create(
+            user=self.user,
+            title="Grandmother",
+            story="I cared for my grandmother until she passed.",
+            shows="Caring, family comes first.",
+        )
+        self.story = Anecdote.objects.create(
+            user=self.user,
+            title="West Highland Way",
+            story="I walked the West Highland Way alone.",
+            shows="Seeks out hard things, keeps going.",
+            use=Anecdote.Use.story,
+            fits_when="A Scottish employer; outdoor or tourism.",
+        )
+        self.theirs = Anecdote.objects.create(user=self.other, title="x", story="x")
+        PersonalityProfile.objects.filter(user=self.user).update(
+            dossier="Warm, steady, curious."
+        )
+
+    def test_get_career_carries_the_dossier_and_only_the_stories_to_tell(self):
+        career = self._career()
+        self.assertEqual(career["personality"], "Warm, steady, curious.")
+        self.assertEqual(
+            career["anecdotes"],
+            [
+                {
+                    "id": f"anecdote:{self.story.pk}",
+                    "title": "West Highland Way",
+                    "story": "I walked the West Highland Way alone.",
+                    "shows": "Seeks out hard things, keeps going.",
+                    "fits_when": "A Scottish employer; outdoor or tourism.",
+                }
+            ],
+        )
+        self.assertNotIn("grandmother", json.dumps(career))  # a vibe story stays home
+
+    def test_get_career_rules_tell_a_story_only_where_it_fits(self):
+        data, _ = self._call("get_career")
+        self.assertIn("`fits_when`", data["rules"])
+        self.assertIn("`get_personality`", data["rules"])
+
+    def test_get_personality_shows_every_anecdote_and_the_rules(self):
+        data, is_error = self._call("get_personality")
+        self.assertFalse(is_error, data)
+        self.assertIn("vibe", data["rules"])
+        personality = data["personality"]
+        self.assertEqual(personality["dossier"], "Warm, steady, curious.")
+        self.assertEqual(
+            [a["id"] for a in personality["anecdotes"]],
+            [f"anecdote:{self.vibe.pk}", f"anecdote:{self.story.pk}"],
+        )
+        first = personality["anecdotes"][0]
+        self.assertEqual(first["use"], "vibe")
+        self.assertEqual(first["story"], "I cared for my grandmother until she passed.")
+        self.assertIn("updated_at", first)
+        self.assertIn("dossier_stale", personality)
+        self.assertTrue(personality["url"].endswith("/account/personality"))
+
+    def test_save_anecdote_creates_one(self):
+        data, is_error = self._call(
+            "save_anecdote",
+            {
+                "title": "Soup kitchen",
+                "story": "Saturdays at the soup kitchen.",
+                "shows": "Shows up, works with others.",
+            },
+        )
+        self.assertFalse(is_error, data)
+        self.assertIsNone(data["before"])
+        a = Anecdote.objects.get(user=self.user, title="Soup kitchen")
+        self.assertEqual(data["id"], f"anecdote:{a.pk}")
+        self.assertEqual(a.use, Anecdote.Use.vibe)
+
+    def test_save_anecdote_changes_only_what_it_sends_and_answers_with_before(self):
+        for ref in (f"anecdote:{self.vibe.pk}", self.vibe.pk):
+            with self.subTest(ref=ref):
+                data, is_error = self._call(
+                    "save_anecdote", {"id": ref, "shows": "Caring."}
+                )
+                self.assertFalse(is_error, data)
+                self.vibe.refresh_from_db()
+                self.assertEqual(self.vibe.shows, "Caring.")
+                self.assertEqual(self.vibe.title, "Grandmother")
+                self.assertEqual(data["before"]["id"], f"anecdote:{self.vibe.pk}")
+
+    def test_save_anecdote_refuses_a_story_without_fits_when(self):
+        data, is_error = self._call(
+            "save_anecdote", {"id": f"anecdote:{self.vibe.pk}", "use": "story"}
+        )
+        self.assertTrue(is_error)
+        self.assertIn("fits_when", data["errors"])
+
+    def test_save_anecdote_deletes_one_and_answers_with_before(self):
+        data, is_error = self._call(
+            "save_anecdote", {"id": f"anecdote:{self.vibe.pk}", "delete": True}
+        )
+        self.assertFalse(is_error, data)
+        self.assertEqual(data["before"]["title"], "Grandmother")
+        self.assertFalse(Anecdote.objects.filter(pk=self.vibe.pk).exists())
+        data, is_error = self._call(
+            "save_anecdote",
+            {"id": f"anecdote:{self.story.pk}", "delete": True, "title": "x"},
+        )
+        self.assertTrue(is_error)
+        self.assertTrue(Anecdote.objects.filter(pk=self.story.pk).exists())
+
+    def test_save_anecdote_refuses_someone_elses(self):
+        for ref in (f"anecdote:{self.theirs.pk}", "anecdote:999999", "job:1", "seven"):
+            with self.subTest(ref=ref):
+                data, is_error = self._call("save_anecdote", {"id": ref, "title": "x"})
+                self.assertTrue(is_error)
+                self.assertIn("detail", data)
+        self.theirs.refresh_from_db()
+        self.assertEqual(self.theirs.title, "x")
+
+    def test_save_personality_writes_the_dossier_and_answers_with_before(self):
+        data, is_error = self._call(
+            "save_personality", {"dossier": "Calm under pressure."}
+        )
+        self.assertFalse(is_error, data)
+        self.assertEqual(data["before"], {"dossier": "Warm, steady, curious."})
+        prof = PersonalityProfile.objects.get(user=self.user)
+        self.assertEqual(prof.dossier, "Calm under pressure.")
+        self.assertIsNotNone(prof.dossier_updated_at)
+
+    def test_save_personality_refuses_nothing_and_too_much(self):
+        data, is_error = self._call("save_personality", {})
+        self.assertTrue(is_error)
+        data, is_error = self._call("save_personality", {"dossier": "x" * 5000})
+        self.assertTrue(is_error)
+        self.assertIn("dossier", data["errors"])
 
 
 class McpToolTests(_McpCase):

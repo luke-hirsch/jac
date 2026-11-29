@@ -2,10 +2,10 @@ from django.urls import path
 
 from spa.views import (
     AccountDeleteView,
+    AnecdoteDetailView,
+    AnecdoteListCreateView,
     PersonalityDossierRebuildView,
     PersonalityProfileView,
-    PersonalityQuestionDetailView,
-    PersonalityQuestionListCreateView,
     PortfolioBlockDetailView,
     PortfolioBlockListCreateView,
     PortfolioCaptchaView,
@@ -35,14 +35,14 @@ urlpatterns = [
     ),
     path("account/", AccountDeleteView.as_view(), name="account-delete"),
     path(
-        "personality/questions/",
-        PersonalityQuestionListCreateView.as_view(),
-        name="personality-questions",
+        "personality/anecdotes/",
+        AnecdoteListCreateView.as_view(),
+        name="personality-anecdotes",
     ),
     path(
-        "personality/questions/<int:pk>/",
-        PersonalityQuestionDetailView.as_view(),
-        name="personality-question-detail",
+        "personality/anecdotes/<int:pk>/",
+        AnecdoteDetailView.as_view(),
+        name="personality-anecdote-detail",
     ),
     path(
         "portfolio/manage/blocks/",
