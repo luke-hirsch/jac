@@ -13,6 +13,10 @@ it brings the rules for that. **For their public portfolio, call `get_portfolio`
 brings its own, and **for their anecdotes and personality, `get_personality`**. The rest of this
 file is about applications.
 
+If a tool named here isn't among yours, this chat started before jac added it: a chat keeps the
+tools it started with, and these rules are today's. Tell the user that a new chat has it, and go
+on with the tools you have. Never stand in for it with another tool.
+
 ## The flow
 
 1. **Get the posting.** Pasted text, or a link you fetch. Keep the full text: it is stored with
