@@ -258,13 +258,14 @@ def career_payload(user) -> dict:
             "style_checks": style_checks(personality),
         },
         # Who the user is, without facts; and the stories they cleared for telling, each with
-        # when it fits. Vibe-only anecdotes stay out: only `get_personality` shows them.
+        # when it fits, but not the story itself: Claude reads that with `get_personality`
+        # once the user agreed to tell it (a story in front of every letter got told too
+        # often). Vibe-only anecdotes stay out.
         "personality": (personality.dossier if personality else "") or "",
         "anecdotes": [
             {
                 "id": anecdote_id(a),
                 "title": a.title,
-                "story": a.story,
                 "shows": a.shows,
                 "fits_when": a.fits_when,
             }

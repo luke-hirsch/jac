@@ -5,6 +5,7 @@ via post_save signal.  It holds identity, contact info, UI preferences, and
 notification settings that don't belong on the auth.User model itself.
 """
 
+import hashlib
 from pathlib import Path
 from uuid import uuid4
 
@@ -126,10 +127,12 @@ class UserProfile(models.Model):
 
 
 # The writing rules every account starts with; the migrations that added them gave existing
-# accounts the same ones (spa.0002 the first two, spa.0006 the opening and the fit claims).
+# accounts the same ones (spa.0002 the first two, spa.0006 the opening and the fit claims;
+# spa.0009 reworded the opening: "the candidate's own story" pulled in the anecdotes).
 OPENING_RULE = (
-    "Open with the candidate's own story: a concrete experience, moment or genuine motivation, "
-    "told plainly, and only then the link to the organisation. Never a thesis that restates "
+    "Open with something concrete from the candidate, usually from their work: an experience, "
+    "a moment or a genuine motivation, told plainly, and only then the link to the "
+    "organisation. Never a thesis that restates "
     "the posting's requirements, and never a paraphrase of the posting or the company "
     "(DE: 'Sie suchen …', 'Ihr Unternehmen …', 'Mit großem Interesse …'; "
     "EN: 'You are looking for …')."
@@ -200,6 +203,15 @@ def anecdote_shows(user) -> list[str]:
     )
 
 
+def shows_fingerprint(lines: list[str]) -> str:
+    """What the anecdotes show, as one hash: "" while they show nothing. Sorted, so their order
+    doesn't count. spa.0009 spells it out too: keep the two in step."""
+    lines = sorted(line.strip() for line in lines if line.strip())
+    if not lines:
+        return ""
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()
+
+
 class PersonalityProfile(models.Model):
     """Per-user personality: the dossier (who the user is, without facts), the letter tone×focus
     default, the user's writing rules, and the writing style (how they write, without what they
@@ -223,6 +235,11 @@ class PersonalityProfile(models.Model):
     # user, or by jac from what the anecdotes show. Never a source of facts for a letter.
     dossier = models.TextField(blank=True, max_length=MAX_DOSSIER_LEN)
     dossier_updated_at = models.DateTimeField(null=True, blank=True)
+    # What the anecdotes showed when the dossier was written (`shows_fingerprint`): it's stale
+    # once they show something else. "" before the first one.
+    dossier_basis = models.CharField(
+        max_length=64, blank=True, default="", db_default=""
+    )
 
     # letter paramters
     letter_tone = models.CharField(
@@ -257,17 +274,30 @@ class PersonalityProfile(models.Model):
         return f"Personality({self.user})"
 
     def dossier_stale(self) -> bool:
-        """Whether an anecdote says more than the dossier: one that shows something while there
-        is none, or one changed after it was written."""
-        anecdotes = Anecdote.objects.filter(user_id=self.user_id)
-        if self.dossier_updated_at is None:
-            return anecdotes.exclude(shows="").exists()
-        return anecdotes.filter(updated_at__gt=self.dossier_updated_at).exists()
+        """Whether what the anecdotes show changed since the dossier was written: a `shows` line
+        added, changed or gone (before the first one: any line at all). By content, not by
+        time: an anecdote saved again, showing the same, leaves it current."""
+        return shows_fingerprint(anecdote_shows(self.user_id)) != self.dossier_basis
 
-    def write_dossier(self, text: str) -> None:
-        self.dossier = text
+    def stamp_dossier(self, shows: list[str] | None = None) -> None:
+        """The dossier was just written, from `shows` (the rebuild's lines) or from what the
+        anecdotes show now. The caller saves."""
+        if shows is None:
+            shows = anecdote_shows(self.user_id)
         self.dossier_updated_at = timezone.now()
-        self.save(update_fields=["dossier", "dossier_updated_at", "updated_at"])
+        self.dossier_basis = shows_fingerprint(shows)
+
+    def write_dossier(self, text: str, shows: list[str] | None = None) -> None:
+        self.dossier = text
+        self.stamp_dossier(shows)
+        self.save(
+            update_fields=[
+                "dossier",
+                "dossier_updated_at",
+                "dossier_basis",
+                "updated_at",
+            ]
+        )
 
     def write_style(self, text: str) -> None:
         self.style_dossier = text

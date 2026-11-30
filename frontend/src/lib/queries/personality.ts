@@ -62,7 +62,7 @@ const KEY = ["personality"];
 
 export const USE_OPTIONS: { value: AnecdoteUse; label: string }[] = [
   { value: "vibe", label: "Vibe only: never told, only what it shows" },
-  { value: "story", label: "Story: may open a letter where it fits" },
+  { value: "story", label: "Story: told where it fits, after you agree" },
 ];
 
 /** Mirrors PersonalityProfile.style_rules' max_length (spa/models.py). */

@@ -87,8 +87,8 @@ export function AnecdoteEditor({
             {anecdote ? "Edit anecdote" : "New anecdote"}
           </DialogTitle>
           <DialogDescription>
-            The story in your words, and what it says about you without its
-            facts.
+            A moment or a note on how you work, in your words, and what it says
+            about you without its facts.
           </DialogDescription>
         </DialogHeader>
 
@@ -109,7 +109,7 @@ export function AnecdoteEditor({
               id="a-story"
               rows={5}
               value={form.story}
-              placeholder="Where, when, what happened, what you did."
+              placeholder="Where, when, what happened, what you did. Or how you work."
               onChange={(e) => set("story", e.target.value)}
             />
             <p className="text-xs text-muted-foreground">

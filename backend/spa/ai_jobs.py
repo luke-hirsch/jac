@@ -25,11 +25,11 @@ def _executor(job):
 def personality_dossier(job) -> dict:
     """Write the dossier from what the anecdotes show. An empty answer keeps the one there was:
     `dossier` comes back "" and the page says nothing was written."""
-    text = PersonalityDistiller(
-        anecdote_shows(job.user), executor=_executor(job)
-    ).distill()
+    shows = anecdote_shows(job.user)
+    text = PersonalityDistiller(shows, executor=_executor(job)).distill()
     if text:
-        PersonalityProfile.objects.get(user=job.user).write_dossier(text)
+        # Current as of the lines it was written from: one changed meanwhile makes it stale.
+        PersonalityProfile.objects.get(user=job.user).write_dossier(text, shows)
     return {"dossier": text}
 
 
