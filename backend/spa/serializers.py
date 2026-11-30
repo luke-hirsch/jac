@@ -206,7 +206,7 @@ class PersonalityProfileSerializer(serializers.ModelSerializer):
             "dossier" in validated_data
             and validated_data["dossier"] != instance.dossier
         ):
-            instance.dossier_updated_at = timezone.now()
+            instance.stamp_dossier()
         if (
             "style_dossier" in validated_data
             and validated_data["style_dossier"] != instance.style_dossier

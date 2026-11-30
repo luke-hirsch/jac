@@ -11,7 +11,6 @@ All LLM I/O is mocked — no live calls. Wrap only the deliberate error-path tes
 import importlib
 import logging
 from contextlib import contextmanager
-from datetime import timedelta
 from unittest.mock import patch
 
 from celery.exceptions import SoftTimeLimitExceeded
@@ -25,7 +24,6 @@ from llm_connector.models import AiJob
 from llm_connector.tasks import run_ai_job
 from spa.distill import MAX_SAMPLE_LEN, PersonalityDistiller, StyleDistiller
 from spa.models import (
-    DEFAULT_STYLE_RULES,
     FIT_RULE,
     MAX_ANECDOTES,
     MAX_DOSSIER_LEN,
@@ -68,7 +66,10 @@ class PersonalityProfileModelTests(TestCase):
         user = User.objects.create_user("auto")
         self.assertTrue(PersonalityProfile.objects.filter(user=user).exists())
 
-    def test_the_dossier_is_stale_when_an_anecdote_shows_more_than_it_says(self):
+    def test_the_dossier_is_stale_when_what_the_anecdotes_show_changed(self):
+        """Stale compares what the anecdotes show now with what they showed when the dossier
+        was written, not timestamps. 2026-11-29: the personality and a `shows` line saved in
+        one go, the anecdote a second later, flagged a dossier that already said it."""
         user = User.objects.create_user("stale")
         prof = PersonalityProfile.objects.get(user=user)
         self.assertFalse(prof.dossier_stale())  # nothing to write it from
@@ -83,45 +84,119 @@ class PersonalityProfileModelTests(TestCase):
         self.assertIsNotNone(prof.dossier_updated_at)
         self.assertFalse(prof.dossier_stale())
 
-        Anecdote.objects.filter(pk=told.pk).update(
-            updated_at=prof.dossier_updated_at + timedelta(seconds=1)
-        )
-        self.assertTrue(prof.dossier_stale())  # an anecdote changed after it
+        told.title = "Food bank"
+        told.story = "Saturdays at the food bank."
+        told.save()  # saved after it, showing the same
+        self.assertFalse(prof.dossier_stale())
+
+        told.shows = "Turns up, every week, and stays."
+        told.save()
+        self.assertTrue(prof.dossier_stale())  # shows something it doesn't say yet
+        prof.write_dossier("Reliable, warm, stays.")
+        self.assertFalse(prof.dossier_stale())
+
+        told.delete()
+        self.assertTrue(prof.dossier_stale())  # says what no anecdote shows any more
 
     def test_a_new_account_starts_with_the_letter_rules_and_their_checks(self):
         prof = PersonalityProfile.objects.get(user=User.objects.create_user("open"))
         self.assertEqual(prof.style_rules.splitlines()[-2:], [OPENING_RULE, FIT_RULE])
+        # The opening comes from the work as a rule: "own story" pulled in the anecdotes.
+        self.assertIn("usually from their work", OPENING_RULE)
+        self.assertNotIn("story", OPENING_RULE)
         self.assertTrue(prof.style_candidate_first)
         self.assertTrue(prof.style_no_fit_claims)
 
     def test_the_migration_adds_the_letter_rules_to_existing_accounts(self):
-        """spa.0006: appended to the account's own rules, each once, and only where it fits."""
+        """spa.0006: appended to the account's own rules, each once, and only where it fits.
+        With the rules as that migration spelled them out: spa.0009 reworded the opening."""
+        opening, fit = _rule_migration.OPENING_RULE, _rule_migration.FIT_RULE
         own, empty, has_it, half, full = (
             PersonalityProfile.objects.get(user=User.objects.create_user(name))
             for name in ("own", "empty", "has-it", "half", "full")
         )
         own.style_rules = "No exclamation marks."
         empty.style_rules = ""
+        has_it.style_rules = f"{opening}\n{fit}"
         # Room for the opening rule and its line break, not for the fit rule after it.
-        half_rules = "x" * (MAX_STYLE_RULES_LEN - len(OPENING_RULE) - 1)
+        half_rules = "x" * (MAX_STYLE_RULES_LEN - len(opening) - 1)
         half.style_rules = half_rules
         full.style_rules = "x" * (MAX_STYLE_RULES_LEN - 10)
-        for prof in (own, empty, half, full):
+        for prof in (own, empty, has_it, half, full):
             prof.save()
         _rule_migration.add_rules(apps, None)
         for prof in (own, empty, has_it, half, full):
             prof.refresh_from_db()
-        self.assertEqual(
-            own.style_rules, f"No exclamation marks.\n{OPENING_RULE}\n{FIT_RULE}"
-        )
-        self.assertEqual(empty.style_rules, f"{OPENING_RULE}\n{FIT_RULE}")
-        self.assertEqual(has_it.style_rules, DEFAULT_STYLE_RULES)  # once only
-        self.assertEqual(half.style_rules, f"{half_rules}\n{OPENING_RULE}")
+        self.assertEqual(own.style_rules, f"No exclamation marks.\n{opening}\n{fit}")
+        self.assertEqual(empty.style_rules, f"{opening}\n{fit}")
+        self.assertEqual(has_it.style_rules, f"{opening}\n{fit}")  # once only
+        self.assertEqual(half.style_rules, f"{half_rules}\n{opening}")
         self.assertEqual(full.style_rules, "x" * (MAX_STYLE_RULES_LEN - 10))
 
         _rule_migration.remove_rules(apps, None)
         own.refresh_from_db()
         self.assertEqual(own.style_rules, "No exclamation marks.")
+
+
+def _basis_migration():
+    """spa.0009, imported where it's used: a red test run has no such module yet."""
+    return importlib.import_module("spa.migrations.0009_dossier_basis")
+
+
+class DossierBasisMigrationTests(TestCase):
+    """spa.0009: a dossier written before it counts as written from today's anecdotes (each is
+    a day old at most: spa.0007 cleared them all), and an opening rule an account still has
+    word for word becomes the new one."""
+
+    def test_a_written_dossier_is_current_after_the_migration(self):
+        user = User.objects.create_user("written")
+        _anecdote(user, shows="Turns up, every week.")
+        PersonalityProfile.objects.filter(user=user).update(
+            dossier="Reliable.", dossier_basis=""
+        )
+        prof = PersonalityProfile.objects.get(user=user)
+        self.assertTrue(prof.dossier_stale())
+        _basis_migration().stamp_dossiers(apps, None)
+        prof.refresh_from_db()
+        self.assertFalse(prof.dossier_stale())
+
+    def test_an_unwritten_dossier_stays_unwritten(self):
+        user = User.objects.create_user("unwritten")
+        _anecdote(user, shows="Calm.")
+        _basis_migration().stamp_dossiers(apps, None)
+        self.assertTrue(PersonalityProfile.objects.get(user=user).dossier_stale())
+
+    def test_the_old_opening_rule_becomes_the_new_one_where_it_is_unchanged(self):
+        m = _basis_migration()
+        self.assertEqual(m.NEW_OPENING_RULE, OPENING_RULE)
+        self.assertEqual(m.OLD_OPENING_RULE, _rule_migration.OPENING_RULE)
+        old = m.OLD_OPENING_RULE
+        verbatim, edited, none, full = (
+            PersonalityProfile.objects.get(user=User.objects.create_user(name))
+            for name in ("verbatim", "edited", "none", "full")
+        )
+        verbatim.style_rules = f"No exclamation marks.\n{old}\n{FIT_RULE}"
+        edited.style_rules = old.replace("plainly", "simply")
+        none.style_rules = "No exclamation marks."
+        # The new rule is longer: where it wouldn't fit, the old one stays.
+        full.style_rules = "x" * (MAX_STYLE_RULES_LEN - len(old) - 1) + f"\n{old}"
+        for prof in (verbatim, edited, none, full):
+            prof.save()
+        m.new_opening_rule(apps, None)
+        for prof in (verbatim, edited, none, full):
+            prof.refresh_from_db()
+        self.assertEqual(
+            verbatim.style_rules, f"No exclamation marks.\n{OPENING_RULE}\n{FIT_RULE}"
+        )
+        self.assertEqual(edited.style_rules, old.replace("plainly", "simply"))
+        self.assertEqual(none.style_rules, "No exclamation marks.")
+        self.assertTrue(full.style_rules.endswith(old))
+
+        m.old_opening_rule(apps, None)
+        verbatim.refresh_from_db()
+        self.assertEqual(
+            verbatim.style_rules, f"No exclamation marks.\n{old}\n{FIT_RULE}"
+        )
 
 
 class AnecdoteModelTests(TestCase):
@@ -197,6 +272,20 @@ class PersonalityDistillerTests(TestCase):
         self.assertIn("- Seeks out hard walks.", prompt)
         self.assertIn("no facts", prompt)
 
+    def test_the_prompt_asks_for_sentences_a_stranger_understands(self):
+        """2026-11-29: "formed his convictions early, under pressure" only made sense next to
+        the story it came from."""
+        prompt = PersonalityDistiller(["Calm."], executor=object())._prompt()
+        self.assertIn("never heard the stories", prompt)
+
+    def test_the_style_prompt_quotes_nothing_and_keeps_the_samples_language(self):
+        """The old style quoted the sample's phrases and named its topics: the prompt asked
+        for "characteristic turns of phrase"."""
+        prompt = StyleDistiller("Ein Brief.", executor=object())._prompt()
+        self.assertNotIn("turns of phrase", prompt)
+        self.assertIn("never quote", prompt)
+        self.assertIn("in the sample's language", prompt)
+
     def test_failure_returns_empty(self):
         with _muted(), patch("spa.distill.complete", side_effect=RuntimeError("x")):
             self.assertEqual(
@@ -253,6 +342,12 @@ class PersonalityAPITests(APITestCase):
         prof = PersonalityProfile.objects.get(user=self.user)
         self.assertEqual(prof.dossier, "Calm and curious.")
         self.assertIsNotNone(prof.dossier_updated_at)
+        self.assertFalse(r.data["dossier_stale"])
+
+    def test_writing_the_dossier_on_the_page_makes_it_current(self):
+        _anecdote(self.user, shows="Calm.")
+        self.assertTrue(self.client.get(self.URL).data["dossier_stale"])
+        r = self.client.patch(self.URL, {"dossier": "Calm."}, format="json")
         self.assertFalse(r.data["dossier_stale"])
 
     def test_the_dossier_is_capped(self):

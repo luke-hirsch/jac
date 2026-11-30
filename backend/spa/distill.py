@@ -22,8 +22,10 @@ class PersonalityDistiller:
         "they work, what drives them. Write a compact personality description from them: 4 to 6 "
         "sentences, third person, plain and warm, the way a friend who knows their work would put "
         "it. It holds no facts: no names, places, employers, job titles, dates, numbers, events "
-        "or stories, only traits, values, motivations and working style. Invent nothing beyond "
-        "the notes. No headers, no markdown, no preamble."
+        "or stories, only traits, values, motivations and working style. Every sentence must make "
+        "sense to a reader who has never heard the stories behind the notes: no hint at an event, "
+        "no shorthand that needs explaining; say the trait plainly. Invent nothing beyond the "
+        "notes. No headers, no markdown, no preamble."
     )
 
     def __init__(self, shows: list[str], *, executor):
@@ -57,10 +59,12 @@ class StyleDistiller:
 
     _INSTRUCTION = (
         "Below is a sample of a person's own writing. Describe their WRITING STYLE so another writer "
-        "could imitate their voice: sentence length and rhythm, register (formal↔casual), vocabulary, "
-        "punctuation habits, and any characteristic turns of phrase. 3-5 sentences, factual and "
-        "instructional. Describe ONLY the style — never restate the sample's topic or any fact from "
-        "it. No headers, no markdown, no preamble."
+        "could imitate their voice: sentence length and rhythm, register (formal↔casual), the kind "
+        "of words they reach for and avoid, how they open and close, punctuation habits, how much "
+        "they say about themselves. 3 to 6 sentences, written as instructions. Describe ONLY how "
+        "they write: never the sample's topics or facts, and never quote it, not even a single "
+        "phrase. Describe only what the sample shows; invent no habit it doesn't have. Write it "
+        "in the sample's language. No headers, no markdown, no preamble."
     )
 
     def __init__(self, sample: str, *, executor):

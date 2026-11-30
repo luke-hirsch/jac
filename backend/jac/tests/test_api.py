@@ -5158,6 +5158,9 @@ class ConnectorPersonalityTests(_McpCase):
         )
 
     def test_get_career_carries_the_dossier_and_only_the_stories_to_tell(self):
+        """Without the stories themselves: a letter writer that has one in front of it every
+        time tells it too often (2026-11-29). Claude reads it with `get_personality` after the
+        user's yes."""
         career = self._career()
         self.assertEqual(career["personality"], "Warm, steady, curious.")
         self.assertEqual(
@@ -5166,13 +5169,65 @@ class ConnectorPersonalityTests(_McpCase):
                 {
                     "id": f"anecdote:{self.story.pk}",
                     "title": "West Highland Way",
-                    "story": "I walked the West Highland Way alone.",
                     "shows": "Seeks out hard things, keeps going.",
                     "fits_when": "A Scottish employer; outdoor or tourism.",
                 }
             ],
         )
+        self.assertNotIn("walked the West Highland Way", json.dumps(career))
         self.assertNotIn("grandmother", json.dumps(career))  # a vibe story stays home
+
+    def test_get_career_rules_keep_anecdotes_sparing(self):
+        data, _ = self._call("get_career")
+        rules = " ".join(data["rules"].split())  # however the lines wrap
+        self.assertIn("**Anecdotes, sparingly.**", rules)
+        self.assertIn("most letters are better without", rules)
+        self.assertIn("clearly matches this posting", rules)
+        self.assertIn("one option next to an opening from the career", rules)
+        # The body: the posting asks, the user asks, or Claude recommends it strongly.
+        self.assertIn('"Tell us about a time when you', rules)
+        self.assertIn("when the user asks for one", rules)
+        self.assertIn("recommend one strongly", rules)
+        self.assertIn("At most one per letter", rules)
+        self.assertIn("read its `story` with `get_personality`", rules)
+
+    def test_saving_the_personality_then_an_anecdote_keeps_it_current(self):
+        """2026-11-29: the personality and an anecdote saved in one go, the anecdote a second
+        later. Its `shows` line didn't change, so the personality still says it all."""
+        self._call("save_personality", {"dossier": "Caring, gritty."})
+        self._call(
+            "save_anecdote",
+            {"id": f"anecdote:{self.story.pk}", "fits_when": "A Scottish employer."},
+        )
+        data, _ = self._call("get_personality")
+        self.assertFalse(data["personality"]["dossier_stale"])
+        self._call(
+            "save_anecdote",
+            {"id": f"anecdote:{self.story.pk}", "shows": "Keeps going alone."},
+        )
+        data, _ = self._call("get_personality")
+        self.assertTrue(data["personality"]["dossier_stale"])
+
+    def test_get_personality_rules_after_the_first_live_test(self):
+        """What the first real interview (2026-11-29) found missing or contradictory."""
+        data, _ = self._call("get_personality")
+        rules = " ".join(data["rules"].split())
+        for said in (
+            "in the language the user talks to you in",
+            "**Ask for moments, one question at a time.**",
+            "ask for the moment behind it",
+            "**One moment per anecdote.**",
+            "**The stranger test:**",
+            "keep them apart",
+            "volunteering, charity, politics and religion",
+            "## Notes on how they work",
+            "**Save the anecdotes first and the personality last,**",
+            "typed rather than dictated",
+            "**One style, not variants.**",
+        ):
+            with self.subTest(said=said):
+                self.assertIn(said, rules)
+        self.assertNotIn("religion, politics", rules)  # no longer always vibe
 
     def test_get_career_rules_tell_a_story_only_where_it_fits(self):
         data, _ = self._call("get_career")
@@ -5335,10 +5390,11 @@ class McpToolTests(_McpCase):
             ["no_antithesis", "no_fit_claims"],
         )
 
-    def test_get_career_rules_open_the_letter_with_the_candidates_story(self):
+    def test_get_career_rules_open_the_letter_with_something_concrete(self):
         data, _ = self._call("get_career")
         rules = " ".join(data["rules"].split())  # however the lines wrap
-        self.assertIn("**Open with the candidate's own story.**", rules)
+        self.assertIn("**Open with something concrete from the candidate.**", rules)
+        self.assertIn("As a rule it comes from the career data", rules)
         self.assertIn('Starting with "ich" is not enough', rules)
         self.assertIn("never open by", rules)
         self.assertIn("**Let the evidence speak.**", rules)

@@ -46,13 +46,14 @@ const STATE_LABEL = {
   fresh: "up to date",
 } as const;
 
-/** Where to start, when there's nothing yet: the questions the old questionnaire asked. */
+/** Where to start, when there's nothing yet: moments, not statements ("what are you proud
+ * of?" gets an answer, not a scene). */
 const IDEAS = [
-  "What do you lose track of time doing?",
-  "Where did you grow up, and what did you see there?",
-  "What's a rule you happily break?",
-  "What's a small thing you're disproportionately proud of?",
-  "What problem can you not stop thinking about?",
+  "A time something went wrong at work, and what you did next.",
+  "The first time you built or fixed something on your own.",
+  "Where you grew up: a scene from there you still see.",
+  "A moment you changed your mind, and what did it.",
+  "A note on how you work in a team, in your own words.",
 ];
 
 function PersonalityPage() {
@@ -186,17 +187,17 @@ function PersonalityPage() {
       <div>
         <SectionTitle>Personality</SectionTitle>
         <p className="text-sm text-muted-foreground">
-          Anecdotes are stories from your life, in your words. Each one says
-          what it shows about you, and that is what your letters draw on. Only
-          the ones you mark as a story are ever told, and only to a reader they
-          fit. Claude can collect them with you through the connector: ask it to
-          interview you.
+          Anecdotes are moments from your life in your words, and notes on how
+          you work. Each one says what it shows about you, and that is what your
+          letters draw on. Only the ones you mark as a story are ever told: to a
+          reader they fit, and only after you agree. Claude can collect them
+          with you through the connector: ask it to interview you.
         </p>
       </div>
 
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-medium">Anecdotes</h3>
+          <h3 className="text-sm font-medium">Anecdotes and notes</h3>
           <span className="text-xs text-muted-foreground">{list.length}</span>
           <Button
             size="sm"
@@ -204,7 +205,7 @@ function PersonalityPage() {
             className="ml-auto"
             onClick={() => setEditing("new")}
           >
-            Add an anecdote
+            Add one
           </Button>
         </div>
         {list.length === 0 ? (

@@ -73,13 +73,11 @@ on with the tools you have. Never stand in for it with another tool.
   experience once. The posting is context, never evidence: a requirement in the ad is not a fact
   about the candidate. Facts about the company come from the posting, or from a source you looked
   up and can name; without one, keep the company line general.
-- **Open with the candidate's own story.** The first sentence is a concrete experience, moment or
-  genuine motivation of the candidate, told plainly: where it happened, what they saw, what they
-  did about it. Only then connect it to the organisation. It comes from the career data, from one
-  of the `anecdotes` whose `fits_when` matches this posting, or from what the user tells you for
-  this letter. Suggest a matching anecdote in the chat first and say why it fits; use it only after
-  the user's yes. When nothing fits, ask the user instead of making one up. Starting with "ich" is
-  not enough: a thesis that restates the posting's requirements in the first person ("IT und
+- **Open with something concrete from the candidate.** The first sentence is an experience, a
+  moment or a genuine motivation, told plainly; only then connect it to the organisation. As a
+  rule it comes from the career data: a project, a decision, a problem they solved, why they do
+  this work. When nothing there is concrete enough, ask the user instead of making something up.
+  Starting with "ich" is not enough: a thesis that restates the posting's requirements in the first person ("IT und
   Buchhaltung lagen bei mir schon immer nah beieinander" for an ad that asks for both) is the ad
   again. And never open by paraphrasing the posting or the company ("Sie suchen …", "Ihr
   Unternehmen …", "Mit großem Interesse habe ich Ihre Anzeige gelesen …", "You are looking for …,
@@ -97,10 +95,23 @@ on with the tools you have. Never stand in for it with another tool.
   one person. `neutral` follows the posting's Sie or ihr, and writes Sie when there is no signal or
   when the ad says du. Never mix forms within a letter.
 - **Personality:** `personality` describes who the user is, without facts: let it shape the
-  emphasis, the framing and the warmth, and never quote it as a fact. `anecdotes` holds only the
-  stories the user cleared for telling, each with when it fits: tell one only where it does, in
-  its own facts, and no other story from the user's life unless they give it to you for this
-  letter. To add or change anecdotes, call `get_personality`.
+  emphasis, the framing and the warmth, and never quote it as a fact. To add or change anecdotes,
+  call `get_personality`.
+- **Anecdotes, sparingly.** `anecdotes` lists the stories the user cleared for telling: what each
+  shows and when it fits (`fits_when`), not the story itself. A letter doesn't need one, and most
+  letters are better without.
+  - **To open a letter:** only an anecdote whose `fits_when` clearly matches this posting (the
+    place, the sector or the mission it names, not a loose theme). Offer it in the chat as one
+    option next to an opening from the career, say why it fits, and use it only after the
+    user's yes.
+  - **In the body:** only when the posting asks for a story ("Tell us about a time when you …",
+    "Erzähl uns von einer Situation, in der …"), when the user asks for one, or when you'd
+    recommend one strongly. Then say which one and why in the chat, and wait for the yes.
+  - **At most one per letter,** and not by habit: don't reach for the same anecdote letter after
+    letter.
+  - **Once the user agrees,** read its `story` with `get_personality` and tell it in its own
+    facts, adding nothing. No other story from the user's life unless they give it to you for
+    this letter.
 - **Voice:** `writing_style` describes how the user writes: their rhythm, register, words and
   habits. Write in that voice. It carries no facts.
 - **Style rules:** the letter must follow every rule in `letter_defaults.style_rules`, the user's
