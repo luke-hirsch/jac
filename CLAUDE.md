@@ -124,6 +124,25 @@ visitor appearance switch on the portfolio host. Two side tasks of a parallel se
 and sorting on the applications list, and a per-user "portfolio link on new applications" default on the links page
 with a stored on/off per application (`jac.0008`, `spa.0005`).
 
+Guides 36 and 37 (AI-coded, "build it. merge it. deploy it.", live 2026-11-29 as `97498f5`, in `done/`) replaced the
+personality questionnaire ([[personality-anecdotes]]): **anecdotes** (`spa.Anecdote`: the story in the user's words,
+what it `shows` without facts, `use` vibe or story + `fits_when`), a **dossier** and a **writing style** that are stored
+text the user or Claude writes, never distilled during a run and never a source for the grounding audit. Claude reaches
+them through `get_personality`, `save_anecdote` and `save_personality` (`rules/personality.md`); `get_career` sends the
+dossier, the style and only the `story` anecdotes. No sample or answer is stored any more (`spa.0007`, `spa.0008`).
+Before them, `004aeba`: the opening is concrete, and a fourth style check, `no_fit_claims`. Guide 38 (live 2026-11-30 as
+`1862a07`, from his first live test) keeps anecdotes sparing: a letter opens from the career as a rule, a story only
+where `fits_when` clearly matches and after his yes, in the body only when the posting or he asks or Claude recommends
+one strongly; `get_career` sends stories without their text, and `dossier_stale` compares the `shows` lines' hash.
+
+Guide 39 (AI-coded, "you code and deploy", live 2026-12-01 as `f15a897`, in `done/`): a **coach link** for the
+Arbeitsagentur's caseworker or a mandated coach. Account → Career coach mints `jac.<domain>/coach/#coach_…` (the key
+behind the `#`), with per-link picks: sent applications and CV by default, drafts, responses (counts only), letters,
+salary notes, fit on request; never notes, anecdotes, postings or keys (`jac/coach.py`, `jac.CoachLink`, `jac.0012`).
+The key opens only the coach endpoints and leaves the request anonymous; each opening is kept and mailed to the owner
+once an hour per link. Page and Excel (`jac/coach_export.py`, XlsxWriter) in German or English; the owner previews
+and downloads the same file without being recorded. `coach` is a reserved handle; privacy section 7.
+
 The launch guide is archived as `done/[fullstack]-launch-live-2026-11-08.md` (its step 3 records how the mini was set
 up), next to the wildcard version and the earlier ones. **The pre-launch mode
 ("the AI codes at his request, we're at a volatile stage") ran until launch.** Default-strict (below) applies again
@@ -133,9 +152,9 @@ until Lukas says otherwise.
   `fullstack/portfolio-live-fill` (guides 32 and 33). `main` holds the Postgres move,
   prewarm, the race fix, the legal pages and what they promise, 2b (random handles, the consent gate and card, the
   audit fix, the legal sign-off), the four-host layout, `./dev` serving the landing on plain `localhost` as the apex
-  does live, mail over Strato's 465 with SSL, and the privacy page without menu paths, guides 02 and 05 to 31, the
-  two side tasks, and the favicon (the antlers, [[brand-mark]]). Live is `f5201b0` (2026-11-27, `X-Release` on all
-  three hosts), all of `main`'s code. Guide 30 went live without its about-page text (guide 04). `jac.0006` (every
+  does live, mail over Strato's 465 with SSL, and the privacy page without menu paths, guides 02 and 05 to 31 and
+  34 to 39, the two side tasks, and the favicon (the antlers, [[brand-mark]]). Live is `f15a897` (2026-12-01,
+  `X-Release` on all three hosts), all of `main`'s code. Guide 30 went live without its about-page text (guide 04). `jac.0006` (every
   skill's certification link moved into the certification) was already applied live when guide 18 deployed.
 - **The legal pages** say du and name no infrastructure ([[legal-no-infrastructure]]). They say what happens with the
   data, not where to click: no menu paths, and a test keeps `Account →` off the privacy page. Since 2026-11-07 they say `jac.`
