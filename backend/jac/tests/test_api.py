@@ -12,7 +12,7 @@ import json
 import re
 import threading
 import zipfile
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -20,6 +20,7 @@ import redis
 from asgiref.sync import async_to_sync
 from django.conf import settings as dj_settings
 from django.contrib.auth.models import User
+from django.core import mail
 from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -39,12 +40,15 @@ from jac.career_import import (
     load_sample_career,
     wipe_career,
 )
+from jac.coach import mint_coach_link
 from jac.llm_prompts import LetterChat, ParagraphRewrite
 from jac.models import (
     AccessToken,
     ApplicationLayout,
     CareerChange,
     Certification,
+    CoachLink,
+    CoachVisit,
     CvAttachment,
     DailyGenerationCount,
     Domain,
@@ -5501,3 +5505,481 @@ class McpToolTests(_McpCase):
         theirs = CareerChange.objects.create(user=self.other, changes=[], stamps={})
         _, is_error = self._call("undo_career_changes", {"id": theirs.pk})
         self.assertTrue(is_error)
+
+
+# ── Coach links ─────────────────────────────────────────────────────────────────────────────────
+COACH_URL = "/api/jac/coach/"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+COACH_TWICE_AN_HOUR = {
+    **dj_settings.REST_FRAMEWORK,
+    "DEFAULT_THROTTLE_RATES": {"coach": "2/hour"},
+}
+
+
+def _coach_application(
+    user,
+    title,
+    company,
+    *,
+    status="draft",
+    sent_at=None,
+    outcome="",
+    delivery="",
+    letter="",
+    salary="",
+    fit=None,
+    notes="",
+):
+    posting = JobPosting.objects.create(
+        user=user,
+        title=title,
+        posting_text=f"POSTING-TEXT of {title}",
+        source_url=f"https://jobs.example.com/{title.replace(' ', '-').lower()}",
+    )
+    JobPostAddress.objects.create(
+        job_posting=posting,
+        company=company,
+        street="Hauptstraße 1",
+        zip="10115",
+        city="Berlin",
+    )
+    return JobApplication.objects.create(
+        user=user,
+        posting=posting,
+        status=status,
+        sent_at=sent_at,
+        response_outcome=outcome,
+        delivery_method=delivery,
+        cover_letter=letter,
+        salary_note=salary,
+        fit=fit,
+        notes=notes,
+    )
+
+
+def _xlsx_text(body: bytes) -> str:
+    """A workbook's text cells and sheet names, as one string to search."""
+    with zipfile.ZipFile(io.BytesIO(body)) as z:
+        return (
+            z.read("xl/sharedStrings.xml").decode() + z.read("xl/workbook.xml").decode()
+        )
+
+
+class _CoachCase(APITestCase):
+    """Alice: one application sent by email (late on 20 Nov, Berlin time 21 Nov), one that got a
+    rejection, one draft, a job on her CV and an anecdote. Bob: one sent application."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = make_user()
+        User.objects.filter(pk=cls.user.pk).update(
+            email="alice@example.com", first_name="Alice", last_name="Example"
+        )
+        cls.user.refresh_from_db()
+        cls.other = make_user("bob")
+        cls.sent = _coach_application(
+            cls.user,
+            "Backend Engineer",
+            "Acme GmbH",
+            status="sent",
+            sent_at=datetime(2026, 11, 20, 23, 30, tzinfo=UTC),
+            delivery="email",
+            letter="SENT-LETTER",
+            salary="SALARY-NOTE",
+            fit=4,
+            notes="PRIVATE-NOTE",
+        )
+        cls.answered = _coach_application(
+            cls.user,
+            "Data Engineer",
+            "Beta AG",
+            status="response",
+            sent_at=datetime(2026, 11, 25, 9, 0, tzinfo=UTC),
+            outcome="rejected",
+            delivery="manual",
+        )
+        cls.draft = _coach_application(cls.user, "Draft Role", "Gamma GmbH")
+        cls.theirs = _coach_application(
+            cls.other,
+            "Their Role",
+            "Other Corp",
+            status="sent",
+            sent_at=datetime(2026, 11, 22, 9, 0, tzinfo=UTC),
+        )
+        Job.objects.create(
+            user=cls.user,
+            title="Developer",
+            company="Delta GmbH",
+            started=date(2020, 1, 1),
+            description="Built things",
+        )
+        Anecdote.objects.create(
+            user=cls.user, title="ANECDOTE-TITLE", story="ANECDOTE-STORY"
+        )
+
+    def setUp(self):
+        cache.clear()  # the coach throttle's history lives in the default cache
+        self.addCleanup(cache.clear)
+
+    def _get(self, key, path="view/", **params):
+        """The coach's request: a bare client, the key in the header, no session."""
+        return APIClient().get(
+            f"{COACH_URL}{path}", params, HTTP_AUTHORIZATION=f"Bearer {key}"
+        )
+
+
+class CoachLinkManagementTests(_CoachCase):
+    """Account → Career coach: the user mints a link, picks what it shows and revokes it, on the
+    session only."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.user)
+
+    def _create(self, **body):
+        return self.client.post(f"{COACH_URL}links/", body, format="json")
+
+    def test_the_key_is_shown_once_and_only_its_hash_is_kept(self):
+        r = self._create(name="Agentur für Arbeit")
+        self.assertEqual(r.status_code, 201, r.data)
+        key = r.data["key"]
+        self.assertTrue(key.startswith("coach_"), key)
+        link = CoachLink.objects.get(pk=r.data["id"])
+        self.assertEqual(len(link.key_hash), 64)
+        self.assertNotIn(key, (link.key_hash, link.prefix))
+        listed = self.client.get(f"{COACH_URL}links/").data["results"]
+        self.assertEqual(listed[0]["name"], "Agentur für Arbeit")
+        self.assertNotIn("key", listed[0])
+
+    def test_a_new_link_shows_the_sent_applications_and_the_cv(self):
+        self.assertEqual(self._create(name="x").data["scopes"], ["sent", "career"])
+
+    def test_the_pick_is_the_users(self):
+        r = self._create(name="x", scopes=["sent", "drafts", "fit", "sent"])
+        self.assertEqual(r.status_code, 201, r.data)
+        self.assertEqual(sorted(r.data["scopes"]), ["drafts", "fit", "sent"])
+
+    def test_an_unknown_or_empty_pick_is_refused(self):
+        """Nothing outside the list can be ticked: notes and anecdotes aren't on it."""
+        for scopes in (["sent", "anecdotes"], ["notes"], []):
+            with self.subTest(scopes=scopes):
+                r = self._create(name="x", scopes=scopes)
+                self.assertEqual(r.status_code, 400)
+                self.assertIn("scopes", r.data)
+        self.assertFalse(CoachLink.objects.exists())
+
+    def test_at_most_five_links(self):
+        for i in range(CoachLink.MAX_PER_USER):
+            self.assertEqual(self._create(name=f"link {i}").status_code, 201)
+        self.assertEqual(self._create(name="one more").status_code, 400)
+
+    def test_the_pick_can_change_later(self):
+        link, key = mint_coach_link(self.user, "x")
+        r = self.client.patch(
+            f"{COACH_URL}links/{link.pk}/", {"scopes": ["drafts"]}, format="json"
+        )
+        self.assertEqual(r.status_code, 200, r.data)
+        data = self._get(key).data
+        self.assertIn("drafts", data)
+        self.assertNotIn("sent", data)
+        self.assertNotIn("career", data)
+
+    def test_revoking_stops_the_link(self):
+        link, key = mint_coach_link(self.user, "x")
+        r = self.client.delete(f"{COACH_URL}links/{link.pk}/")
+        self.assertEqual(r.status_code, 204)
+        self.assertEqual(self._get(key).status_code, 401)
+
+    def test_someone_elses_link_is_not_found(self):
+        theirs, _ = mint_coach_link(self.other, "x")
+        r = self.client.patch(
+            f"{COACH_URL}links/{theirs.pk}/", {"scopes": ["salary"]}, format="json"
+        )
+        self.assertEqual(r.status_code, 404)
+        self.assertEqual(
+            self.client.delete(f"{COACH_URL}links/{theirs.pk}/").status_code, 404
+        )
+        theirs.refresh_from_db()
+        self.assertEqual(theirs.scopes, ["sent", "career"])
+
+    def test_the_list_shows_the_last_openings(self):
+        _, key = mint_coach_link(self.user, "x")
+        self._get(key)
+        self._get(key, "view/export/")
+        row = self.client.get(f"{COACH_URL}links/").data["results"][0]
+        self.assertEqual([v["kind"] for v in row["visits"]], ["export", "view"])
+        self.assertIsNotNone(row["last_used_at"])
+
+    def test_a_coach_key_manages_nothing(self):
+        """Links live on the session: a coach key can't list them, mint one or widen its own."""
+        link, key = mint_coach_link(self.user, "x")
+        coach = APIClient()
+        auth = {"HTTP_AUTHORIZATION": f"Bearer {key}"}
+        self.assertIn(coach.get(f"{COACH_URL}links/", **auth).status_code, (401, 403))
+        self.assertIn(
+            coach.post(
+                f"{COACH_URL}links/", {"name": "more"}, format="json", **auth
+            ).status_code,
+            (401, 403),
+        )
+        self.assertIn(
+            coach.patch(
+                f"{COACH_URL}links/{link.pk}/",
+                {"scopes": ["salary"]},
+                format="json",
+                **auth,
+            ).status_code,
+            (401, 403),
+        )
+        link.refresh_from_db()
+        self.assertEqual(link.scopes, ["sent", "career"])
+        self.assertEqual(CoachLink.objects.count(), 1)
+
+
+class CoachViewTests(_CoachCase):
+    """What a coach link shows: only what its pick names, and never as the user."""
+
+    def test_no_key_or_an_unknown_one_is_refused(self):
+        self.assertEqual(APIClient().get(f"{COACH_URL}view/").status_code, 401)
+        for key in ("coach_nope", "jac_nope", "nope"):
+            with self.subTest(key=key):
+                self.assertEqual(self._get(key).status_code, 401)
+
+    def test_an_inactive_owner_shows_nothing(self):
+        _, key = mint_coach_link(self.user, "x")
+        User.objects.filter(pk=self.user.pk).update(is_active=False)
+        self.assertEqual(self._get(key).status_code, 401)
+
+    def test_a_new_link_lists_the_sent_applications_and_the_cv(self):
+        _, key = mint_coach_link(self.user, "x")
+        r = self._get(key)
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual(r.data["owner"]["name"], "Alice Example")
+        self.assertEqual(r.data["scopes"], ["sent", "career"])
+        # Newest sent first, and only Alice's.
+        self.assertEqual(
+            [a["title"] for a in r.data["sent"]], ["Data Engineer", "Backend Engineer"]
+        )
+        row = r.data["sent"][1]
+        self.assertEqual(row["company"], "Acme GmbH")
+        self.assertEqual(row["address"], "Hauptstraße 1, 10115 Berlin")
+        self.assertEqual(
+            row["posting_url"], "https://jobs.example.com/backend-engineer"
+        )
+        self.assertEqual(row["delivery"], "email")
+        self.assertEqual(row["state"], "sent")
+        for absent in ("letter", "salary_note", "fit"):
+            self.assertNotIn(absent, row)
+        for absent in ("drafts", "responses"):
+            self.assertNotIn(absent, r.data)
+        self.assertEqual(r.data["career"]["jobs"][0]["company"], "Delta GmbH")
+
+    def test_the_date_is_the_owners_day(self):
+        """Sent at 23:30 UTC on 20 November is 21 November in Berlin, where the Agentur reads it."""
+        _, key = mint_coach_link(self.user, "x")
+        row = self._get(key).data["sent"][1]
+        self.assertEqual(row["sent_on"], "2026-11-21")
+
+    def test_responses_are_counts_only(self):
+        """No row says which employer answered, or how: the state of an answered one is "sent"."""
+        _, key = mint_coach_link(self.user, "x", scopes=["sent", "responses"])
+        data = self._get(key).data
+        self.assertEqual(
+            data["responses"],
+            {
+                "total": 1,
+                "interview": 0,
+                "offer": 0,
+                "rejected": 1,
+                "other": 0,
+                "waiting": 1,
+            },
+        )
+        self.assertEqual({a["state"] for a in data["sent"]}, {"sent"})
+        self.assertNotIn("rejected", json.dumps(data["sent"]))
+
+    def test_without_the_pick_an_answered_application_still_reads_as_sent(self):
+        _, key = mint_coach_link(self.user, "x")
+        data = self._get(key).data
+        self.assertEqual({a["state"] for a in data["sent"]}, {"sent"})
+        self.assertNotIn("rejected", json.dumps(data))
+
+    def test_drafts_are_their_own_pick(self):
+        _, key = mint_coach_link(self.user, "x", scopes=["drafts"])
+        data = self._get(key).data
+        self.assertEqual([a["title"] for a in data["drafts"]], ["Draft Role"])
+        self.assertEqual(data["drafts"][0]["state"], "draft")
+        self.assertIsNone(data["drafts"][0]["sent_on"])
+        self.assertNotIn("sent", data)
+        self.assertNotIn("career", data)
+
+    def test_letters_salary_notes_and_fit_ratings_come_when_picked(self):
+        _, key = mint_coach_link(
+            self.user, "x", scopes=["sent", "letters", "salary", "fit"]
+        )
+        row = self._get(key).data["sent"][1]
+        self.assertEqual(row["letter"], "SENT-LETTER")
+        self.assertEqual(row["salary_note"], "SALARY-NOTE")
+        self.assertEqual(row["fit"], 4)
+
+    def test_never_notes_anecdotes_postings_or_anyone_elses(self):
+        """Every pick at once still leaves out what no link may show."""
+        _, key = mint_coach_link(self.user, "x", scopes=list(CoachLink.Scope.values))
+        body = json.dumps(self._get(key).data, ensure_ascii=False)
+        for secret in (
+            "PRIVATE-NOTE",
+            "ANECDOTE",
+            "POSTING-TEXT",
+            "Their Role",
+            "Other Corp",
+            "alice@example.com",
+        ):
+            with self.subTest(secret=secret):
+                self.assertNotIn(secret, body)
+
+    def test_the_coach_is_never_the_user(self):
+        """The key opens the coach view and nothing else: not the app's API, not the preview,
+        not the connector."""
+        _, key = mint_coach_link(self.user, "x")
+        coach = APIClient()
+        auth = {"HTTP_AUTHORIZATION": f"Bearer {key}"}
+        for path in (
+            "/api/jac/applications/",
+            "/api/jac/jobs/",
+            "/api/jac/career/export/",
+            f"{COACH_URL}preview/",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(coach.get(path, **auth).status_code, (401, 403))
+        r = coach.post(
+            MCP_URL,
+            json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}),
+            content_type="application/json",
+            **auth,
+        )
+        self.assertEqual(r.status_code, 401)
+
+    def test_a_connector_token_opens_no_coach_view(self):
+        _, key = mint_token(self.user, "laptop")
+        self.assertEqual(self._get(key).status_code, 401)
+
+    def test_an_opening_is_recorded_and_mailed_at_most_once_an_hour(self):
+        link, key = mint_coach_link(self.user, "Agentur für Arbeit")
+        self._get(key)
+        self._get(key, "view/export/")
+        self.assertEqual(
+            list(link.visits.values_list("kind", flat=True)), ["export", "view"]
+        )
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        self.assertEqual(message.to, ["alice@example.com"])
+        self.assertIn("Agentur für Arbeit", message.subject)
+        self.assertIn("/account/coach", message.body)
+        self.assertNotIn(key, message.body)
+        CoachLink.objects.filter(pk=link.pk).update(
+            last_notified_at=timezone.now() - timedelta(hours=2)
+        )
+        self._get(key)
+        self.assertEqual(len(mail.outbox), 2)
+
+    def test_only_the_last_fifty_openings_are_kept(self):
+        link, key = mint_coach_link(self.user, "x")
+        CoachVisit.objects.bulk_create(
+            [CoachVisit(link=link, kind="view") for _ in range(CoachVisit.KEEP + 5)]
+        )
+        self._get(key)
+        self.assertEqual(link.visits.count(), CoachVisit.KEEP)
+
+    @override_settings(REST_FRAMEWORK=COACH_TWICE_AN_HOUR)
+    def test_a_link_is_throttled(self):
+        _, key = mint_coach_link(self.user, "x")
+        self.assertEqual(self._get(key).status_code, 200)
+        self.assertEqual(self._get(key).status_code, 200)
+        self.assertEqual(self._get(key).status_code, 429)
+
+    def test_the_owners_preview_records_and_mails_nothing(self):
+        self.client.force_login(self.user)
+        r = self.client.get(f"{COACH_URL}preview/", {"scopes": "sent,drafts"})
+        self.assertEqual(r.status_code, 200, r.data)
+        self.assertEqual([a["title"] for a in r.data["drafts"]], ["Draft Role"])
+        self.assertNotIn("career", r.data)
+        r = self.client.get(f"{COACH_URL}preview/export/", {"scopes": "sent"})
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(CoachVisit.objects.exists())
+        self.assertEqual(mail.outbox, [])
+
+    def test_the_preview_refuses_an_unknown_pick_and_a_stranger(self):
+        self.client.force_login(self.user)
+        r = self.client.get(f"{COACH_URL}preview/", {"scopes": "sent,notes"})
+        self.assertEqual(r.status_code, 400)
+        self.client.logout()
+        r = self.client.get(f"{COACH_URL}preview/", {"scopes": "sent"})
+        self.assertEqual(r.status_code, 403)
+
+
+class CoachExportTests(_CoachCase):
+    """The Excel file: one sheet per pick, in the page's language, built from what the page
+    shows."""
+
+    def test_the_coach_downloads_a_workbook_in_german(self):
+        _, key = mint_coach_link(self.user, "x")
+        r = self._get(key, "view/export/")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r["Content-Type"], XLSX)
+        self.assertIn("attachment", r["Content-Disposition"])
+        text = _xlsx_text(r.content)
+        for expected in (
+            "Bewerbungen",
+            "Lebenslauf",
+            "Arbeitgeber",
+            "Art der Bewerbung",
+            "Backend Engineer",
+            "Acme GmbH",
+            "E-Mail",
+            "Delta GmbH",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, text)
+        for absent in ("Draft Role", "SALARY-NOTE", "SENT-LETTER", "PRIVATE-NOTE"):
+            with self.subTest(absent=absent):
+                self.assertNotIn(absent, text)
+
+    def test_english_on_request(self):
+        _, key = mint_coach_link(self.user, "x")
+        r = self._get(key, "view/export/", lang="en")
+        text = _xlsx_text(r.content)
+        for expected in ("Applications", "CV", "Employer", "Applied via"):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, text)
+        self.assertNotIn("Arbeitgeber", text)
+
+    def test_every_pick_has_its_place(self):
+        _, key = mint_coach_link(self.user, "x", scopes=list(CoachLink.Scope.values))
+        text = _xlsx_text(self._get(key, "view/export/").content)
+        for expected in (
+            "Entwürfe",
+            "Draft Role",
+            "Antworten",
+            "Absage",
+            "Anschreiben",
+            "SENT-LETTER",
+            "Gehaltsnotiz",
+            "SALARY-NOTE",
+            "Passung",
+        ):
+            with self.subTest(expected=expected):
+                self.assertIn(expected, text)
+        for absent in ("PRIVATE-NOTE", "ANECDOTE", "POSTING-TEXT", "Their Role"):
+            with self.subTest(absent=absent):
+                self.assertNotIn(absent, text)
+
+    def test_the_owner_downloads_their_own_pick(self):
+        self.client.force_login(self.user)
+        r = self.client.get(
+            f"{COACH_URL}preview/export/", {"scopes": "sent,salary", "lang": "en"}
+        )
+        self.assertEqual(r.status_code, 200)
+        text = _xlsx_text(r.content)
+        self.assertIn("SALARY-NOTE", text)
+        self.assertIn("Salary note", text)
+        self.assertNotIn("Delta GmbH", text)

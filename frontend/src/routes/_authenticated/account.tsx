@@ -8,6 +8,7 @@ const ITEMS: { to: string; label: string; nested?: boolean }[] = [
   { to: "/account/email", label: "Email addresses" },
   { to: "/account/security", label: "Security" },
   { to: "/account/llm", label: "LLM providers" },
+  { to: "/account/coach", label: "Career coach" },
   { to: "/account/danger", label: "Danger zone" },
   { to: "/account/personality", label: "Personality" },
 ];

@@ -11,12 +11,14 @@ from django.urls import reverse
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator
 
+from jac.coach import ordered_scopes
 from jac.llm_prompts import ParagraphRewrite, ShortenLetter
 from jac.models import (
     URL_CHARS,
     AccessToken,
     ApplicationLayout,
     Certification,
+    CoachLink,
     CvAttachment,
     Domain,
     Education,
@@ -1164,3 +1166,42 @@ class AccessTokenSerializer(serializers.ModelSerializer):
                 {"transfer_consent": "Agree to the transfer before creating a token."}
             )
         return attrs
+
+
+class CoachLinkSerializer(serializers.ModelSerializer):
+    """A coach link as Account → Career coach lists it: what it shows (`scopes`, at least one,
+    nothing outside `CoachLink.Scope`), when it was last opened and its latest openings. The key is
+    in the create response only (`CoachLinkViewSet.create`). A PATCH changes the picks or the
+    name."""
+
+    SHOWN_VISITS = 20
+
+    scopes = serializers.ListField(
+        child=serializers.ChoiceField(choices=CoachLink.Scope.choices), required=False
+    )
+    visits = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CoachLink
+        fields = [
+            "id",
+            "name",
+            "prefix",
+            "scopes",
+            "created_at",
+            "last_used_at",
+            "visits",
+        ]
+        read_only_fields = ["id", "prefix", "created_at", "last_used_at", "visits"]
+
+    def validate_scopes(self, value):
+        scopes = ordered_scopes(value)
+        if not scopes:
+            raise serializers.ValidationError("Pick at least one thing the link shows.")
+        return scopes
+
+    def get_visits(self, obj) -> list[dict]:
+        return [
+            {"at": v.at.isoformat(), "kind": v.kind}
+            for v in obj.visits.all()[: self.SHOWN_VISITS]
+        ]

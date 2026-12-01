@@ -20,6 +20,7 @@ Pillow
 psycopg[binary]     # the Postgres driver; the extra brings its own libpq
 qdrant-client
 redis
+XlsxWriter          # the coach link's Excel file (jac/coach_export.py); write-only, no dependencies
 
 # LLM provider SDKs
 anthropic

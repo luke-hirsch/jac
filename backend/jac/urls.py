@@ -20,6 +20,11 @@ from jac.views import (
     CareerImportView,
     CertificationViewSet,
     ClaudeConsentView,
+    CoachExportView,
+    CoachLinkViewSet,
+    CoachPreviewExportView,
+    CoachPreviewView,
+    CoachView,
     CvAttachmentViewSet,
     CVEntryListView,
     DomainViewSet,
@@ -50,6 +55,7 @@ router.register("applications", JobApplicationViewSet, basename="application")
 router.register("layouts", ApplicationLayoutViewSet, basename="layout")
 router.register("attachments", CvAttachmentViewSet, basename="attachment")
 router.register("skill/tokens", AccessTokenViewSet, basename="skill-token")
+router.register("coach/links", CoachLinkViewSet, basename="coach-link")
 
 urlpatterns = router.urls + [
     path("cv/entries/", CVEntryListView.as_view(), name="cv-entries"),
@@ -74,6 +80,16 @@ urlpatterns = router.urls + [
         name="skill-career-change-undo",
     ),
     path("skill/bundle/", SkillBundleView.as_view(), name="skill-bundle"),
+    # The coach link: the owner's preview and download on the session, the coach's view on the
+    # key alone (jac/coach.py).
+    path("coach/preview/", CoachPreviewView.as_view(), name="coach-preview"),
+    path(
+        "coach/preview/export/",
+        CoachPreviewExportView.as_view(),
+        name="coach-preview-export",
+    ),
+    path("coach/view/", CoachView.as_view(), name="coach-view"),
+    path("coach/view/export/", CoachExportView.as_view(), name="coach-export"),
     path("skill/consent/", ClaudeConsentView.as_view(), name="skill-consent"),
     # The jac connector (jac/mcp.py): the token in the header, or in the URL for a
     # connector dialog without request headers. The slash is optional: a POST can't follow
