@@ -145,6 +145,11 @@ class OwnerForHandleTests(TestCase):
         a handle: an owner called "about" would never be reached."""
         self.assertIn("about", settings.RESERVED_HANDLES)
 
+    def test_the_coach_page_holds_its_path(self):
+        """jac.<domain>/coach/ is the coach's read-only page, a static route like about/: an owner
+        called "coach" would never be reached on the portfolio host."""
+        self.assertIn("coach", settings.RESERVED_HANDLES)
+
     def test_an_inactive_user_is_none(self):
         jane = _owner("jane")
         User.objects.filter(pk=jane.pk).update(is_active=False)

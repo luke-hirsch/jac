@@ -142,6 +142,20 @@ class LegalPagesTests(TestCase):
             with self.subTest(phrase=phrase):
                 self.assertContains(r, phrase)
 
+    def test_the_privacy_page_covers_the_coach_link(self):
+        """A coach link hands what the user ticked to whoever holds it: what can go, what never
+        goes, the mail on each opening, how it ends, and the link among the login data."""
+        r = self.client.get("/legal/privacy/")
+        for phrase in (
+            "Legst du einen Lesezugang",
+            "Notizen, Anekdoten und deine Schlüssel sieht sie nie",
+            "schreiben dir eine E-Mail, wenn er geöffnet wird",
+            "Löschst du den Link, funktioniert er ab dann nicht mehr",
+            "Lesezugänge für Beraterinnen und Berater (nur als Prüfsumme",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertContains(r, phrase)
+
     def test_the_privacy_page_says_block_audio_and_video_are_public_files(self):
         """Blocks can carry audio and video now (guide 26): public at their address like the
         images (section 7), and gone with the account (section 12)."""
