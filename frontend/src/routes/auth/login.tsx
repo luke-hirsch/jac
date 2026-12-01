@@ -1,4 +1,9 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Link,
+  redirect,
+  useNavigate,
+} from "@tanstack/react-router";
 import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -27,6 +32,11 @@ export const Route = createFileRoute("/auth/login")({
   validateSearch: (s: Record<string, unknown>): LoginSearch => ({
     redirect: typeof s.redirect === "string" ? s.redirect : undefined,
   }),
+  // Already signed in: nothing to do here, so on to where a sign-in would have gone.
+  beforeLoad: ({ context, search }) => {
+    if (context.session.meta?.is_authenticated)
+      throw redirect({ to: search.redirect ?? "/", search: {} as never });
+  },
   component: Login,
 });
 

@@ -1,4 +1,9 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  Link,
+  redirect,
+  useNavigate,
+} from "@tanstack/react-router";
 import { useForm } from "@tanstack/react-form";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -28,7 +33,13 @@ const schema = z
     message: "Passwords don't match",
   });
 
-export const Route = createFileRoute("/auth/signup")({ component: Signup });
+export const Route = createFileRoute("/auth/signup")({
+  // Already signed in (the landing's "Build your own CV" links here): straight to the app.
+  beforeLoad: ({ context }) => {
+    if (context.session.meta?.is_authenticated) throw redirect({ to: "/" });
+  },
+  component: Signup,
+});
 
 function Signup() {
   const navigate = useNavigate();
