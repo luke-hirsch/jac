@@ -28,6 +28,8 @@ from django.core.cache import cache
 from django.db import transaction
 from django.http import Http404, HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.utils.http import content_disposition_header
 from django.utils.text import slugify
 from drf_spectacular.utils import OpenApiResponse, extend_schema, inline_serializer
 from kombu.exceptions import OperationalError
@@ -63,6 +65,17 @@ from jac.career_import import (
     load_into_empty_career,
     load_sample_career,
 )
+from jac.coach import (
+    CoachKeyAuthentication,
+    CoachThrottle,
+    HasCoachLink,
+    coach_payload,
+    mint_coach_link,
+    ordered_scopes,
+    owner_tz,
+    record_visit,
+)
+from jac.coach_export import XLSX, build_workbook, export_name
 from jac.cv import CV
 from jac.llm_prompts import LetterChat
 from jac.models import (
@@ -70,6 +83,8 @@ from jac.models import (
     ApplicationLayout,
     CareerChange,
     Certification,
+    CoachLink,
+    CoachVisit,
     CvAttachment,
     Domain,
     Education,
@@ -97,6 +112,7 @@ from jac.serializers import (
     ApplicationLayoutSerializer,
     ApplicationTransitionSerializer,
     CertificationSerializer,
+    CoachLinkSerializer,
     CvAttachmentSerializer,
     CvSerializer,
     DomainMergeSerializer,
@@ -1389,6 +1405,130 @@ class AccessTokenViewSet(
             {**AccessTokenSerializer(token).data, "key": key},
             status=status.HTTP_201_CREATED,
         )
+
+
+class CoachLinkViewSet(
+    mixins.ListModelMixin,
+    mixins.CreateModelMixin,
+    mixins.UpdateModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
+    """The user's coach links (Account → Career coach): list, mint (the key is in this one
+    response only), change what one shows (PATCH), revoke. Session only: a coach key can't mint
+    more links or widen its own."""
+
+    serializer_class = CoachLinkSerializer
+    permission_classes = [IsAuthenticated]
+    throttle_scope = None
+    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+
+    def get_queryset(self):
+        return CoachLink.objects.filter(user=self.request.user)
+
+    def get_throttles(self):
+        if self.action == "create":
+            self.throttle_scope = "coach-link"
+            return [_LiveScopedRateThrottle()]
+        return super().get_throttles()
+
+    @extend_schema(
+        responses={201: OpenApiResponse(description="The link row + its `key`, once")}
+    )
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        if self.get_queryset().count() >= CoachLink.MAX_PER_USER:
+            return Response(
+                {
+                    "detail": f"At most {CoachLink.MAX_PER_USER} links: revoke one first."
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        link, key = mint_coach_link(
+            request.user,
+            serializer.validated_data.get("name", ""),
+            scopes=serializer.validated_data.get("scopes"),
+        )
+        return Response(
+            {**CoachLinkSerializer(link).data, "key": key},
+            status=status.HTTP_201_CREATED,
+        )
+
+
+def _coach_lang(request) -> str:
+    return "en" if request.query_params.get("lang") == "en" else "de"
+
+
+def _coach_workbook(user, data: dict, lang: str) -> HttpResponse:
+    today = timezone.now().astimezone(owner_tz(user)).date()
+    response = HttpResponse(build_workbook(data, lang, today), content_type=XLSX)
+    response["Content-Disposition"] = content_disposition_header(
+        True, export_name(data["owner"]["name"], lang, today)
+    )
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+def _picked_scopes(request) -> list[str]:
+    """`?scopes=sent,career`: the owner's own pick for the preview and the download."""
+    picked = [s for s in request.query_params.get("scopes", "").split(",") if s]
+    unknown = sorted(set(picked) - set(CoachLink.Scope.values))
+    if unknown:
+        raise serializers.ValidationError(
+            {"scopes": [f"Not something a link can show: {', '.join(unknown)}."]}
+        )
+    return ordered_scopes(picked)
+
+
+@extend_schema(exclude=True)
+class CoachPreviewView(APIView):
+    """What a link with these picks shows, for its owner: nothing is recorded, nobody is mailed."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response(coach_payload(request.user, _picked_scopes(request)))
+
+
+@extend_schema(exclude=True)
+class CoachPreviewExportView(APIView):
+    """The owner's own Excel file, for any pick: to upload or hand in where a link won't do."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        data = coach_payload(request.user, _picked_scopes(request))
+        return _coach_workbook(request.user, data, _coach_lang(request))
+
+
+class _CoachKeyView(APIView):
+    """The coach's side: the key alone (`jac.coach`), never the session. Every request is an
+    opening: kept, and mailed to the owner once a visit."""
+
+    authentication_classes = [CoachKeyAuthentication]
+    permission_classes = [HasCoachLink]
+    throttle_classes = [CoachThrottle]
+
+
+@extend_schema(exclude=True)
+class CoachView(_CoachKeyView):
+    def get(self, request):
+        link = request.auth
+        data = coach_payload(link.user, link.scopes)
+        record_visit(link, CoachVisit.Kind.view)
+        response = Response(data)
+        response["Cache-Control"] = "no-store"
+        return response
+
+
+@extend_schema(exclude=True)
+class CoachExportView(_CoachKeyView):
+    def get(self, request):
+        link = request.auth
+        data = coach_payload(link.user, link.scopes)
+        record_visit(link, CoachVisit.Kind.export)
+        return _coach_workbook(link.user, data, _coach_lang(request))
 
 
 class SkillBundleView(APIView):

@@ -939,6 +939,69 @@ class AccessToken(models.Model):
         return f"{self.name or 'token'} ({self.prefix}…)"
 
 
+def default_coach_scopes() -> list[str]:
+    return ["sent", "career"]
+
+
+class CoachLink(models.Model):
+    """A read-only link for a career coach (the Arbeitsagentur's caseworker, a mandated coach):
+    `jac.<domain>/coach/#coach_…`. It shows only what its `scopes` name (`jac.coach`), and never as
+    the user: the coach's endpoints carry `CoachKeyAuthentication` alone, which leaves the user
+    anonymous. Only the SHA-256 of the key is stored; the key is shown once. Each opening is kept
+    (`CoachVisit`) and mails the owner, at most once an hour per link. Revoking is deleting the
+    row."""
+
+    class Scope(models.TextChoices):
+        # The order is the settings page's and the coach page's.
+        sent = "sent", _("Sent applications")
+        drafts = "drafts", _("Drafts")
+        responses = "responses", _("Responses (counts only)")
+        letters = "letters", _("Cover letters")
+        salary = "salary", _("Salary notes")
+        fit = "fit", _("Fit ratings")
+        career = "career", _("CV entries")
+
+    MAX_PER_USER = 5
+
+    user = models.ForeignKey(
+        "auth.User", on_delete=models.CASCADE, related_name="coach_links"
+    )
+    name = models.CharField(max_length=60, blank=True)
+    # The key's first characters, so a list of links can tell them apart.
+    prefix = models.CharField(max_length=12)
+    key_hash = models.CharField(max_length=64, unique=True)
+    # What the link shows: values of `Scope`, at least one (the serializer checks).
+    scopes = models.JSONField(default=default_coach_scopes)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    # When the owner was last mailed about an opening: one mail per visit, not one per click.
+    last_notified_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.name or 'coach link'} ({self.prefix}…)"
+
+
+class CoachVisit(models.Model):
+    """One opening of a coach link: when, and whether the page or the Excel file. No IP, no
+    browser: the owner wants to know that it was used, not by whom it was read."""
+
+    KEEP = 50
+
+    class Kind(models.TextChoices):
+        view = "view", _("Looked at the page")
+        export = "export", _("Downloaded the Excel file")
+
+    link = models.ForeignKey(CoachLink, on_delete=models.CASCADE, related_name="visits")
+    kind = models.CharField(max_length=8, choices=Kind)
+    at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-at", "-pk"]
+
+
 class CareerChange(models.Model):
     """One batch of career edits Claude applied over the connector (`jac.career_changes`).
     `imported` marks the batches the SPA took from a file before file mode went (2026-11). Each

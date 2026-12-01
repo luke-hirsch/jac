@@ -78,7 +78,9 @@ describe("fetchCoachExcel", () => {
 
     await fetchCoachExcel({ scopes: ["sent", "career"] }, "de");
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/jac/coach/preview/export/?scopes=sent%2Ccareer&lang=de");
+    expect(url).toBe(
+      "/api/jac/coach/preview/export/?scopes=sent%2Ccareer&lang=de",
+    );
     expect(new Headers(init.headers).has("Authorization")).toBe(false);
     expect(init.credentials).toBe("same-origin");
   });

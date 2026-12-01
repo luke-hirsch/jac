@@ -20,9 +20,9 @@ import redis
 from asgiref.sync import async_to_sync
 from django.conf import settings as dj_settings
 from django.contrib.auth.models import User
+from django.core import mail
 from django.core.cache import cache
 from django.core.files.base import ContentFile
-from django.core import mail
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test import TransactionTestCase, override_settings
@@ -33,7 +33,6 @@ from rest_framework.test import APIClient, APITestCase
 from jac import mcp
 from jac import views as jac_views
 from jac.career_changes import FIELDS, LISTS
-from jac.coach import mint_coach_link
 from jac.career_export import export_career
 from jac.career_import import (
     ENTRY_MODELS,
@@ -41,6 +40,7 @@ from jac.career_import import (
     load_sample_career,
     wipe_career,
 )
+from jac.coach import mint_coach_link
 from jac.llm_prompts import LetterChat, ParagraphRewrite
 from jac.models import (
     AccessToken,
@@ -5560,9 +5560,9 @@ def _coach_application(
 def _xlsx_text(body: bytes) -> str:
     """A workbook's text cells and sheet names, as one string to search."""
     with zipfile.ZipFile(io.BytesIO(body)) as z:
-        return z.read("xl/sharedStrings.xml").decode() + z.read(
-            "xl/workbook.xml"
-        ).decode()
+        return (
+            z.read("xl/sharedStrings.xml").decode() + z.read("xl/workbook.xml").decode()
+        )
 
 
 class _CoachCase(APITestCase):
@@ -5696,7 +5696,9 @@ class CoachLinkManagementTests(_CoachCase):
             f"{COACH_URL}links/{theirs.pk}/", {"scopes": ["salary"]}, format="json"
         )
         self.assertEqual(r.status_code, 404)
-        self.assertEqual(self.client.delete(f"{COACH_URL}links/{theirs.pk}/").status_code, 404)
+        self.assertEqual(
+            self.client.delete(f"{COACH_URL}links/{theirs.pk}/").status_code, 404
+        )
         theirs.refresh_from_db()
         self.assertEqual(theirs.scopes, ["sent", "career"])
 

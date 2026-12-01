@@ -13,6 +13,7 @@ import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as HandleRouteImport } from './routes/$handle'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as CoachIndexRouteImport } from './routes/coach/index'
 import { Route as AboutIndexRouteImport } from './routes/about/index'
 import { Route as HandleIndexRouteImport } from './routes/$handle/index'
 import { Route as AuthVerifyEmailRouteImport } from './routes/auth/verify-email'
@@ -45,6 +46,7 @@ import { Route as AuthenticatedAccountPersonalityRouteImport } from './routes/_a
 import { Route as AuthenticatedAccountLlmRouteImport } from './routes/_authenticated/account/llm'
 import { Route as AuthenticatedAccountEmailRouteImport } from './routes/_authenticated/account/email'
 import { Route as AuthenticatedAccountDangerRouteImport } from './routes/_authenticated/account/danger'
+import { Route as AuthenticatedAccountCoachRouteImport } from './routes/_authenticated/account/coach'
 
 const AuthRoute = AuthRouteImport.update({
   id: '/auth',
@@ -63,6 +65,11 @@ const HandleRoute = HandleRouteImport.update({
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CoachIndexRoute = CoachIndexRouteImport.update({
+  id: '/coach/',
+  path: '/coach/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AboutIndexRoute = AboutIndexRouteImport.update({
@@ -240,6 +247,12 @@ const AuthenticatedAccountDangerRoute =
     path: '/danger',
     getParentRoute: () => AuthenticatedAccountRoute,
   } as any)
+const AuthenticatedAccountCoachRoute =
+  AuthenticatedAccountCoachRouteImport.update({
+    id: '/coach',
+    path: '/coach',
+    getParentRoute: () => AuthenticatedAccountRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -257,6 +270,8 @@ export interface FileRoutesByFullPath {
   '/auth/verify-email': typeof AuthVerifyEmailRoute
   '/$handle/': typeof HandleIndexRoute
   '/about/': typeof AboutIndexRoute
+  '/coach/': typeof CoachIndexRoute
+  '/account/coach': typeof AuthenticatedAccountCoachRoute
   '/account/danger': typeof AuthenticatedAccountDangerRoute
   '/account/email': typeof AuthenticatedAccountEmailRoute
   '/account/llm': typeof AuthenticatedAccountLlmRoute
@@ -290,6 +305,8 @@ export interface FileRoutesByTo {
   '/auth/verify-email': typeof AuthVerifyEmailRoute
   '/$handle': typeof HandleIndexRoute
   '/about': typeof AboutIndexRoute
+  '/coach': typeof CoachIndexRoute
+  '/account/coach': typeof AuthenticatedAccountCoachRoute
   '/account/danger': typeof AuthenticatedAccountDangerRoute
   '/account/email': typeof AuthenticatedAccountEmailRoute
   '/account/llm': typeof AuthenticatedAccountLlmRoute
@@ -329,6 +346,8 @@ export interface FileRoutesById {
   '/auth/verify-email': typeof AuthVerifyEmailRoute
   '/$handle/': typeof HandleIndexRoute
   '/about/': typeof AboutIndexRoute
+  '/coach/': typeof CoachIndexRoute
+  '/_authenticated/account/coach': typeof AuthenticatedAccountCoachRoute
   '/_authenticated/account/danger': typeof AuthenticatedAccountDangerRoute
   '/_authenticated/account/email': typeof AuthenticatedAccountEmailRoute
   '/_authenticated/account/llm': typeof AuthenticatedAccountLlmRoute
@@ -368,6 +387,8 @@ export interface FileRouteTypes {
     | '/auth/verify-email'
     | '/$handle/'
     | '/about/'
+    | '/coach/'
+    | '/account/coach'
     | '/account/danger'
     | '/account/email'
     | '/account/llm'
@@ -401,6 +422,8 @@ export interface FileRouteTypes {
     | '/auth/verify-email'
     | '/$handle'
     | '/about'
+    | '/coach'
+    | '/account/coach'
     | '/account/danger'
     | '/account/email'
     | '/account/llm'
@@ -439,6 +462,8 @@ export interface FileRouteTypes {
     | '/auth/verify-email'
     | '/$handle/'
     | '/about/'
+    | '/coach/'
+    | '/_authenticated/account/coach'
     | '/_authenticated/account/danger'
     | '/_authenticated/account/email'
     | '/_authenticated/account/llm'
@@ -467,6 +492,7 @@ export interface RootRouteChildren {
   AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
   AuthRoute: typeof AuthRouteWithChildren
   AboutIndexRoute: typeof AboutIndexRoute
+  CoachIndexRoute: typeof CoachIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -497,6 +523,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/coach/': {
+      id: '/coach/'
+      path: '/coach'
+      fullPath: '/coach/'
+      preLoaderRoute: typeof CoachIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/about/': {
@@ -723,6 +756,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAccountDangerRouteImport
       parentRoute: typeof AuthenticatedAccountRoute
     }
+    '/_authenticated/account/coach': {
+      id: '/_authenticated/account/coach'
+      path: '/coach'
+      fullPath: '/account/coach'
+      preLoaderRoute: typeof AuthenticatedAccountCoachRouteImport
+      parentRoute: typeof AuthenticatedAccountRoute
+    }
   }
 }
 
@@ -740,6 +780,7 @@ const HandleRouteWithChildren =
   HandleRoute._addFileChildren(HandleRouteChildren)
 
 interface AuthenticatedAccountRouteChildren {
+  AuthenticatedAccountCoachRoute: typeof AuthenticatedAccountCoachRoute
   AuthenticatedAccountDangerRoute: typeof AuthenticatedAccountDangerRoute
   AuthenticatedAccountEmailRoute: typeof AuthenticatedAccountEmailRoute
   AuthenticatedAccountLlmRoute: typeof AuthenticatedAccountLlmRoute
@@ -749,6 +790,7 @@ interface AuthenticatedAccountRouteChildren {
 }
 
 const AuthenticatedAccountRouteChildren: AuthenticatedAccountRouteChildren = {
+  AuthenticatedAccountCoachRoute: AuthenticatedAccountCoachRoute,
   AuthenticatedAccountDangerRoute: AuthenticatedAccountDangerRoute,
   AuthenticatedAccountEmailRoute: AuthenticatedAccountEmailRoute,
   AuthenticatedAccountLlmRoute: AuthenticatedAccountLlmRoute,
@@ -865,6 +907,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRoute: AuthenticatedRouteWithChildren,
   AuthRoute: AuthRouteWithChildren,
   AboutIndexRoute: AboutIndexRoute,
+  CoachIndexRoute: CoachIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -10,6 +10,7 @@ import {
   initialLang,
   parseScopes,
   responsesLine,
+  toggleScope,
 } from "@/lib/coach";
 
 /**
@@ -25,7 +26,14 @@ describe("coachKeyFromHash", () => {
   });
 
   it("is null without one, or with something else there", () => {
-    for (const hash of ["", "#", "#coach_", "#jac_abcdefghijklmnopqrstuvwxyz", `#${KEY} x`, `#${KEY}/`])
+    for (const hash of [
+      "",
+      "#",
+      "#coach_",
+      "#jac_abcdefghijklmnopqrstuvwxyz",
+      `#${KEY} x`,
+      `#${KEY}/`,
+    ])
       expect(coachKeyFromHash(hash), hash).toBeNull();
   });
 });
@@ -58,6 +66,14 @@ describe("the picks", () => {
     for (const lang of ["de", "en"] as const)
       for (const scope of COACH_SCOPES)
         expect(coachText(lang).scopes[scope], `${lang} ${scope}`).toBeTruthy();
+  });
+});
+
+describe("toggleScope", () => {
+  it("ticks and unticks, keeping the list's order", () => {
+    expect(toggleScope(["career"], "sent", true)).toEqual(["sent", "career"]);
+    expect(toggleScope(["sent", "career"], "sent", false)).toEqual(["career"]);
+    expect(toggleScope(["sent"], "sent", true)).toEqual(["sent"]);
   });
 });
 
@@ -106,7 +122,9 @@ describe("responsesLine", () => {
 
   it("says when nothing came back yet", () => {
     const none = { ...counts, total: 0, interview: 0, rejected: 0, waiting: 1 };
-    expect(responsesLine(none, "de")).toBe("Noch keine Antworten. 1 ohne Antwort.");
+    expect(responsesLine(none, "de")).toBe(
+      "Noch keine Antworten. 1 ohne Antwort.",
+    );
     expect(responsesLine(none, "en")).toBe(
       "No responses yet. 1 without a response.",
     );
@@ -120,6 +138,12 @@ describe("coachExportName", () => {
     );
     expect(coachExportName("Jane O'Neil", "en", "2026-12-01")).toBe(
       "Job_applications_Jane_ONeil_2026-12-01.xlsx",
+    );
+  });
+
+  it("leaves the name out when there is none", () => {
+    expect(coachExportName("  ", "de", "2026-12-01")).toBe(
+      "Bewerbungsnachweis_2026-12-01.xlsx",
     );
   });
 });

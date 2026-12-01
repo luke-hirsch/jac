@@ -444,6 +444,9 @@ REST_FRAMEWORK = {
         "uploads": os.getenv("UPLOAD_RATE", "100/day"),
         "skill": os.getenv("SKILL_RATE", "300/hour"),
         "skill-token": os.getenv("SKILL_TOKEN_RATE", "20/hour"),
+        # The coach link: a coach's requests per link, and new links per user.
+        "coach": os.getenv("COACH_RATE", "120/hour"),
+        "coach-link": "20/hour",
     },
 }
 
@@ -544,6 +547,7 @@ RESERVED_HANDLES = {
     "applications",
     "assets",
     "auth",
+    "coach",
     "cv",
     "health",
     "legal",
