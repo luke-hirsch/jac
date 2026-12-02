@@ -153,8 +153,9 @@ until Lukas says otherwise.
   prewarm, the race fix, the legal pages and what they promise, 2b (random handles, the consent gate and card, the
   audit fix, the legal sign-off), the four-host layout, `./dev` serving the landing on plain `localhost` as the apex
   does live, mail over Strato's 465 with SSL, and the privacy page without menu paths, guides 02 and 05 to 31 and
-  34 to 39, the two side tasks, and the favicon (the antlers, [[brand-mark]]). Live is `f15a897` (2026-12-01,
-  `X-Release` on all three hosts), all of `main`'s code. Guide 30 went live without its about-page text (guide 04). `jac.0006` (every
+  34 to 39, the two side tasks, the favicon (the antlers, [[brand-mark]]), and sign-in and sign-up sending a
+  signed-in visitor on into the app (the `/auth` layout hands its session to the pages through the router context).
+  Live is `ed7202d` (2026-12-01, `X-Release` on all three hosts), all of `main`'s code. Guide 30 went live without its about-page text (guide 04). `jac.0006` (every
   skill's certification link moved into the certification) was already applied live when guide 18 deployed.
 - **The legal pages** say du and name no infrastructure ([[legal-no-infrastructure]]). They say what happens with the
   data, not where to click: no menu paths, and a test keeps `Account →` off the privacy page. Since 2026-11-07 they say `jac.`
