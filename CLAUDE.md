@@ -74,9 +74,10 @@ Tests: `cd backend && python manage.py test --skip llm --parallel auto`, `cd fro
 # where things stand
 
 **Live on the lab since 2026-11-08.** Lukas's first glance: everything checks out. Four guides are left in
-`.claude/plans/to-do/`, all of them his:
+`.claude/plans/to-do/`, all of them his, all refreshed against `main` on 2026-12-02 (the old versions are in
+`done/before-refresh-2026-12-02/`):
 - `03_[fullstack]-live-checklist`: the 24 live checks (the launch guide's open ones and guide 02's live curls folded in;
-  the rollback drill on `57ee607`, never across `jac.0006`) and the watch list;
+  the rollback drill between the live release and the one before it, never across a migration) and the watch list;
 - `04_[fullstack]-after-launch`: the backlog, in a recommended order. It starts with what the archived guides left open
   (guide 30's about page, live and wrong, first; then guide 31's rest: his look, the questionnaire and waiting card on
   the grid, jac's layout, the code tour; guide 18's and 19's live tests, four legal sentences, token scope, his own
@@ -85,8 +86,9 @@ Tests: `cd backend && python manage.py test --skip llm --parallel auto`, `cd fro
 - `32` and `33`, the portfolio's next chain, red tests on their branches, typed in that order
   ([[portfolio-guides-30-33]]): a `contact` block, a form that mails the owner instead of a public address; and the
   decision model `d3:4b` keeping or dropping each entry over a WebSocket, so the page fills while the visitor watches.
-  33 starts with checks on the tower. **Both need an activation refresh first:** their code blocks use guide 31 as
-  planned, not as it landed.
+  33 starts with checks on the tower. **Both refreshed and proven on 2026-12-02:** written to guide 31 as it landed,
+  each code block typed into a scratch copy and green there (suites included), the diff beside each guide as a
+  `.patch`; 33's patch applies on top of 32's.
 
 Guides 02, 05 to 07 and 09 to 29 (AI-coded at his request, 2026-11-20 to 11-25) are in `done/` without a Results
 chapter (2026-11-23): Lukas tests live, in the Claude app, and what breaks comes back as new work. All are
