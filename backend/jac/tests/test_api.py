@@ -5394,14 +5394,22 @@ class McpToolTests(_McpCase):
             ["no_antithesis", "no_fit_claims"],
         )
 
-    def test_get_career_rules_open_the_letter_with_something_concrete(self):
+    def test_get_career_rules_open_the_letter_with_motivation_and_a_profile(self):
         data, _ = self._call("get_career")
         rules = " ".join(data["rules"].split())  # however the lines wrap
-        self.assertIn("**Open with something concrete from the candidate.**", rules)
-        self.assertIn("As a rule it comes from the career data", rules)
+        self.assertIn("**Open with the candidate's motivation and a short profile.**", rules)
+        self.assertIn("not a blog post", rules)
+        self.assertIn("Open with an experience or an anecdote only when the user asks", rules)
         self.assertIn('Starting with "ich" is not enough', rules)
         self.assertIn("never open by", rules)
         self.assertIn("**Let the evidence speak.**", rules)
+
+    def test_get_career_rules_let_the_users_word_win(self):
+        data, _ = self._call("get_career")
+        rules = " ".join(data["rules"].split())
+        self.assertIn("**The user's word wins.**", rules)
+        self.assertIn("let jac's warning for it stand", rules)
+        self.assertIn("Two rules never bend", rules)
 
     def test_get_career_review_hands_over_its_rules(self):
         data, is_error = self._call("get_career_review")

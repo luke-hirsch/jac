@@ -1205,9 +1205,11 @@ class WriterRegisterAndRefusalTests(TestCase):
         self.assertIn("- No exclamation marks.\n- Never say passionate.", prompt)
         self.assertNotIn("WRITING RULES", self._writer()._prompt())
 
-    def test_the_letter_opens_with_the_candidates_story(self):
+    def test_the_letter_opens_with_motivation_and_a_short_profile(self):
         prompt = self._writer()._prompt()
-        self.assertIn("The FIRST sentence is the candidate's own story", prompt)
+        self.assertIn("the FIRST sentence is the candidate's motivation", prompt)
+        self.assertIn("the second a short profile", prompt)
+        self.assertIn("with no scene or story", prompt)
         self.assertIn("Never open with a thesis that restates the role's requirements", prompt)
         self.assertIn("never with the company, the role or the posting", prompt)
 

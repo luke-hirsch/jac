@@ -128,12 +128,13 @@ class UserProfile(models.Model):
 
 # The writing rules every account starts with; the migrations that added them gave existing
 # accounts the same ones (spa.0002 the first two, spa.0006 the opening and the fit claims;
-# spa.0009 reworded the opening: "the candidate's own story" pulled in the anecdotes).
+# spa.0009 reworded the opening: "the candidate's own story" pulled in the anecdotes; spa.0010
+# made it motivation plus a short profile: a story opening read like a blog post).
 OPENING_RULE = (
-    "Open with something concrete from the candidate, usually from their work: an experience, "
-    "a moment or a genuine motivation, told plainly, and only then the link to the "
-    "organisation. Never a thesis that restates "
-    "the posting's requirements, and never a paraphrase of the posting or the company "
+    "Open with the candidate's motivation and a short profile, plainly and classically: why "
+    "they want this kind of work, then who they are professionally and three concrete things "
+    "they have done. No scene or story unless the user asks for one. Never a thesis that "
+    "restates the posting's requirements, and never a paraphrase of the posting or the company "
     "(DE: 'Sie suchen …', 'Ihr Unternehmen …', 'Mit großem Interesse …'; "
     "EN: 'You are looking for …')."
 )

@@ -73,19 +73,25 @@ on with the tools you have. Never stand in for it with another tool.
   experience once. The posting is context, never evidence: a requirement in the ad is not a fact
   about the candidate. Facts about the company come from the posting, or from a source you looked
   up and can name; without one, keep the company line general.
-- **Open with something concrete from the candidate.** The first sentence is an experience, a
-  moment or a genuine motivation, told plainly; only then connect it to the organisation. As a
-  rule it comes from the career data: a project, a decision, a problem they solved, why they do
-  this work. When nothing there is concrete enough, ask the user instead of making something up.
-  Starting with "ich" is not enough: a thesis that restates the posting's requirements in the first person ("IT und
-  Buchhaltung lagen bei mir schon immer nah beieinander" for an ad that asks for both) is the ad
-  again. And never open by paraphrasing the posting or the company ("Sie suchen …", "Ihr
-  Unternehmen …", "Mit großem Interesse habe ich Ihre Anzeige gelesen …", "You are looking for …,
-  so I'm applying"): the reader wrote the ad and learns nothing from it.
+- **Open with the candidate's motivation and a short profile.** A cover letter is an
+  application, not a blog post: the opening is plain and classic, no scene, no story. The first
+  sentence says why the candidate wants this kind of work or this kind of employer, in their own
+  words; the second is a short profile: who they are professionally and three concrete things
+  they have done that matter here, from the career data. For example: "Ich möchte meine
+  Erfahrung in der Automatisierung dort einbringen, wo sie vielen Menschen zugutekommt. Als
+  Fullstack-Entwickler mit Schwerpunkt Python und SQL habe ich in den vergangenen Jahren
+  Verwaltungsabläufe automatisiert, bestehende Datenbanken an neue Anwendungen angebunden und KI
+  fest in meine tägliche Arbeit integriert." The concrete evidence (projects, problems solved)
+  comes after, told factually. Open with an experience or an anecdote only when the user asks for
+  one. Starting with "ich" is not enough: a thesis that restates the posting's requirements in
+  the first person ("IT und Buchhaltung lagen bei mir schon immer nah beieinander" for an ad that
+  asks for both) is the ad again. And never open by paraphrasing the posting or the company ("Sie
+  suchen …", "Ihr Unternehmen …", "Mit großem Interesse habe ich Ihre Anzeige gelesen …", "You
+  are looking for …, so I'm applying"): the reader wrote the ad and learns nothing from it.
 - **Let the evidence speak.** No sentence that tells the reader the candidate matches the role:
   "Genau diese Mischung beschreibt eure Stelle", "Das ist genau das, was ihr sucht", "That's
   exactly what you're looking for". Say what the candidate did; the reader sees the fit.
-- **Shape:** that opening, then the link to the organisation and the strongest evidence, then a
+- **Shape:** that opening, then the strongest evidence and the link to the organisation, then a
   short close with a call to action and thanks.
 - **Tone** comes from `letter_defaults.tone` unless the user says otherwise: `personal` is a warm,
   direct first-person voice; `neutral` is professional with measured warmth; `formal` is reserved
@@ -118,6 +124,13 @@ on with the tools you have. Never stand in for it with another tool.
   own, and so must a subject, salutation or closing you override. jac checks the ones named in
   `letter_defaults.style_checks` when you save (`candidate_first` reads the body's first
   sentence, `no_fit_claims` every sentence) and answers with a warning for each slip.
+- **The user's word wins.** These letter rules, and the user's `style_rules`, are defaults.
+  When the user asks for wording that breaks one (a different opening, a classic phrase, a
+  longer letter), write it their way: say once which rule it departs from, and let jac's
+  warning for it stand when you save. You may also depart from a style rule on your own when
+  this posting clearly reads better for it; then say in the chat which rule and why. Two rules
+  never bend: every fact about the candidate comes from the career data, and the letter is in
+  the posting's language unless the user says otherwise.
 
 ## Saving
 
