@@ -5181,19 +5181,23 @@ class ConnectorPersonalityTests(_McpCase):
         self.assertNotIn("walked the West Highland Way", json.dumps(career))
         self.assertNotIn("grandmother", json.dumps(career))  # a vibe story stays home
 
-    def test_get_career_rules_keep_anecdotes_sparing(self):
+    def test_get_career_rules_keep_stories_rare(self):
+        """2026-12-03: a story opening read like a blog post. The draft tells none; Claude
+        suggests one after it, with the reason, and tells it on the user's yes."""
         data, _ = self._call("get_career")
         rules = " ".join(data["rules"].split())  # however the lines wrap
-        self.assertIn("**Anecdotes, sparingly.**", rules)
-        self.assertIn("most letters are better without", rules)
+        self.assertIn("**Stories, rarely.**", rules)
+        self.assertIn("the first draft tells none unless the user asked for it", rules)
+        self.assertIn(
+            "say so in a line after the draft, with the reason, and ask", rules
+        )
         self.assertIn("clearly matches this posting", rules)
-        self.assertIn("one option next to an opening from the career", rules)
-        # The body: the posting asks, the user asks, or Claude recommends it strongly.
         self.assertIn('"Tell us about a time when you', rules)
-        self.assertIn("when the user asks for one", rules)
-        self.assertIn("recommend one strongly", rules)
+        self.assertIn("something you know about the user that fits as clearly", rules)
         self.assertIn("At most one per letter", rules)
         self.assertIn("read its `story` with `get_personality`", rules)
+        self.assertIn("offer to save it as an anecdote", rules)
+        self.assertNotIn("next to an opening from the career", rules)
 
     def test_saving_the_personality_then_an_anecdote_keeps_it_current(self):
         """2026-11-29: the personality and an anecdote saved in one go, the anecdote a second
@@ -5397,19 +5401,41 @@ class McpToolTests(_McpCase):
     def test_get_career_rules_open_the_letter_with_motivation_and_a_profile(self):
         data, _ = self._call("get_career")
         rules = " ".join(data["rules"].split())  # however the lines wrap
-        self.assertIn("**Open with the candidate's motivation and a short profile.**", rules)
+        self.assertIn(
+            "**Open with the candidate's motivation and a short profile.**", rules
+        )
         self.assertIn("not a blog post", rules)
-        self.assertIn("Open with an experience or an anecdote only when the user asks", rules)
+        self.assertIn(
+            "It comes from `personality` and what you know about the user", rules
+        )
+        self.assertIn("ask instead of making one up", rules)
+        self.assertIn("two or three things they have done", rules)
+        self.assertIn("The shape, not the words (never reuse this example)", rules)
         self.assertIn('Starting with "ich" is not enough', rules)
         self.assertIn("never open by", rules)
         self.assertIn("**Let the evidence speak.**", rules)
 
-    def test_get_career_rules_let_the_users_word_win(self):
+    def test_get_career_rules_say_whose_word_counts(self):
+        """The user's word, then their style rules (broken only after their yes), then jac's
+        letter rules (Claude knows the user better: it departs with a reason it names)."""
         data, _ = self._call("get_career")
         rules = " ".join(data["rules"].split())
-        self.assertIn("**The user's word wins.**", rules)
-        self.assertIn("let jac's warning for it stand", rules)
-        self.assertIn("Two rules never bend", rules)
+        self.assertIn("**Whose word counts.** Three things never bend", rules)
+        self.assertIn("**The user's word:**", rules)
+        self.assertIn(
+            "suggest that in a line after the draft and wait for the yes", rules
+        )
+        self.assertIn("name the rule and the reason in a line after the draft", rules)
+        self.assertIn("A warning jac gives for a rule broken on purpose stands", rules)
+        self.assertIn('unless the user says otherwise (see "Whose word counts")', rules)
+
+    def test_get_career_rules_put_a_fact_into_the_career_before_the_letter(self):
+        """Claude knows things jac doesn't: a fact about the candidate reaches a letter once it's
+        in the career, after the user's yes."""
+        data, _ = self._call("get_career")
+        rules = " ".join(data["rules"].split())
+        self.assertIn("ask whether to add it to the career first", rules)
+        self.assertIn("use it once it's there", rules)
 
     def test_get_career_review_hands_over_its_rules(self):
         data, is_error = self._call("get_career_review")

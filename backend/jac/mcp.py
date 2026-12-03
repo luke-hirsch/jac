@@ -951,12 +951,13 @@ _ANECDOTE = {
             "type": "string",
             "enum": list(Anecdote.Use.values),
             "description": "vibe (the default): never told in a letter, only what it shows "
-            "reaches one. story: may open a letter for a posting `fits_when` matches.",
+            "reaches one. story: may be told in a letter for a posting `fits_when` matches, after "
+            "the user's yes.",
         },
         "fits_when": {
             **_TEXT,
-            "description": "For a story: the employers, sectors or places it opens a letter "
-            "for. Required for a story.",
+            "description": "For a story: the employers, sectors or places it suits. Required "
+            "for a story.",
         },
         "delete": {
             "type": "boolean",

@@ -1206,12 +1206,22 @@ class WriterRegisterAndRefusalTests(TestCase):
         self.assertNotIn("WRITING RULES", self._writer()._prompt())
 
     def test_the_letter_opens_with_motivation_and_a_short_profile(self):
-        prompt = self._writer()._prompt()
-        self.assertIn("the FIRST sentence is the candidate's motivation", prompt)
-        self.assertIn("the second a short profile", prompt)
+        prompt = self._writer(personality_dossier="Wants work that helps many.")._prompt()
         self.assertIn("with no scene or story", prompt)
+        self.assertIn("the FIRST sentence is the candidate's motivation", prompt)
+        self.assertIn("as PERSONALITY shows it", prompt)
+        self.assertIn("the second a short profile", prompt)
+        self.assertIn("two or three concrete things from the CV FACTS", prompt)
         self.assertIn("Never open with a thesis that restates the role's requirements", prompt)
         self.assertIn("never with the company, the role or the posting", prompt)
+
+    def test_without_a_personality_the_letter_opens_with_the_profile(self):
+        """Nothing says why the candidate wants the work: a motivation would be made up."""
+        prompt = self._writer()._prompt()
+        self.assertIn("with no scene or story", prompt)
+        self.assertIn("the FIRST sentence is a short profile", prompt)
+        self.assertIn("Invent no motivation.", prompt)
+        self.assertNotIn("candidate's motivation", prompt)
 
     def test_the_letter_lets_the_evidence_speak(self):
         prompt = self._writer()._prompt()

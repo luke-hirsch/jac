@@ -126,28 +126,15 @@ class UserProfile(models.Model):
         return f"Profile({self.user})"
 
 
-# The writing rules every account starts with; the migrations that added them gave existing
-# accounts the same ones (spa.0002 the first two, spa.0006 the opening and the fit claims;
-# spa.0009 reworded the opening: "the candidate's own story" pulled in the anecdotes; spa.0010
-# made it motivation plus a short profile: a story opening read like a blog post).
-OPENING_RULE = (
-    "Open with the candidate's motivation and a short profile, plainly and classically: why "
-    "they want this kind of work, then who they are professionally and three concrete things "
-    "they have done. No scene or story unless the user asks for one. Never a thesis that "
-    "restates the posting's requirements, and never a paraphrase of the posting or the company "
-    "(DE: 'Sie suchen …', 'Ihr Unternehmen …', 'Mit großem Interesse …'; "
-    "EN: 'You are looking for …')."
-)
-FIT_RULE = (
-    "Let the evidence speak: no sentence that tells the reader the candidate matches the role "
-    "(DE: 'Genau diese Mischung beschreibt eure Stelle', 'Das ist genau das, was ihr sucht'; "
-    "EN: 'That's exactly what you're looking for')."
-)
+# The writing rules every account starts with: how the user's letters read, whoever writes them
+# (spa.0002 gave existing accounts the same two). They're the user's word, written down. How a
+# letter opens and that it lets the evidence speak are jac's letter rules: they live in
+# rules/applications.md and the writer's prompt (spa.0006 had copied them in here, spa.0010 took
+# them out again where an account still had them word for word).
 DEFAULT_STYLE_RULES = (
     "No em or en dashes as punctuation. Use commas, colons, full stops or parentheses.\n"
     "No 'not X but Y' antithesis constructions (DE: 'nicht nur … sondern', "
-    "'kein … sondern'), and no other recognisable AI writing tics.\n"
-    f"{OPENING_RULE}\n{FIT_RULE}"
+    "'kein … sondern'), and no other recognisable AI writing tics."
 )
 MAX_STYLE_RULES_LEN = 2000  # they land in every letter prompt
 MAX_DOSSIER_LEN = 2000  # so does the dossier
@@ -167,8 +154,8 @@ class Anecdote(models.Model):
     The facts live in `story` and nowhere else. `shows` is what the story says about the user
     without any of its facts (values, how they work, what drives them); the personality dossier is
     written from those lines alone. `use` says whether the story itself may ever reach a letter:
-    `vibe` (the default) never does, only what it shows; `story` may open a letter for a posting
-    that matches `fits_when`. Claude proposes the split when it saves one, the user confirms it
+    `vibe` (the default) never does, only what it shows; `story` may be told in a letter for a
+    posting that matches `fits_when`, after the user's yes. Claude proposes the split when it saves one, the user confirms it
     (`rules/personality.md`)."""
 
     class Use(models.TextChoices):

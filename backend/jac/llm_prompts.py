@@ -464,15 +464,24 @@ class CoverLetterWriter:
         "factual claim about the candidate (skills, employers, job titles, numbers, dates, "
         "achievements) must come from the CV FACTS below; invent nothing, and state each experience "
         "at most once. Aim for {lo}-{hi} words and fit one page. Open plainly and classically, "
-        "with no scene or story: the FIRST sentence is the candidate's motivation, why they want "
-        "this kind of work, and the second a short profile, who they are professionally and "
-        "three concrete things from the CV FACTS. Connect to the organisation after that (use "
+        "with no scene or story: {opening} Connect to the organisation after that (use "
         "RESEARCH for company specifics when present). Never open with a thesis that restates "
         "the role's requirements, never with the company, the role or the posting, and never "
         "paraphrase them ('Sie suchen', 'Ihr Unternehmen', 'You are looking for'). Let the "
         "evidence speak: no sentence tells the reader the candidate fits the role (no 'genau "
         "das', 'genau diese', 'exactly what you'). Give the strongest evidence next, then a "
         "brief close with a call to action and genuine thanks."
+    )
+    # The motivation only where PERSONALITY can say why: without it, a model makes one up, so the
+    # letter opens with the profile instead.
+    _OPENING_MOTIVATED = (
+        "the FIRST sentence is the candidate's motivation, why they want this kind of work, as "
+        "PERSONALITY shows it, and the second a short profile, who they are professionally and "
+        "two or three concrete things from the CV FACTS."
+    )
+    _OPENING_PROFILE = (
+        "the FIRST sentence is a short profile, who the candidate is professionally and two or "
+        "three concrete things from the CV FACTS. Invent no motivation."
     )
 
     def __init__(
@@ -567,8 +576,13 @@ class CoverLetterWriter:
         # German only: an empty clause (English, no form) adds nothing to the prompt.
         address = address_clause(self.address_form, self.language)
         address = f"{address}\n" if address else ""
+        opening = (
+            self._OPENING_MOTIVATED
+            if self.personality_dossier
+            else self._OPENING_PROFILE
+        )
         common = self._COMMON.format(
-            language=_language_name(self.language), lo=lo, hi=hi
+            language=_language_name(self.language), lo=lo, hi=hi, opening=opening
         )
         rules = writing_rules(self.style_rules)
         rules = f"{rules}\n\n" if rules else ""

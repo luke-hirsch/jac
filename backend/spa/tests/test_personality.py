@@ -24,12 +24,11 @@ from llm_connector.models import AiJob
 from llm_connector.tasks import run_ai_job
 from spa.distill import MAX_SAMPLE_LEN, PersonalityDistiller, StyleDistiller
 from spa.models import (
-    FIT_RULE,
+    DEFAULT_STYLE_RULES,
     MAX_ANECDOTES,
     MAX_DOSSIER_LEN,
     MAX_STORY_LEN,
     MAX_STYLE_RULES_LEN,
-    OPENING_RULE,
     Anecdote,
     PersonalityProfile,
 )
@@ -98,12 +97,15 @@ class PersonalityProfileModelTests(TestCase):
         told.delete()
         self.assertTrue(prof.dossier_stale())  # says what no anecdote shows any more
 
-    def test_a_new_account_starts_with_the_letter_rules_and_their_checks(self):
+    def test_a_new_account_starts_with_the_voice_rules_and_every_check(self):
         prof = PersonalityProfile.objects.get(user=User.objects.create_user("open"))
-        self.assertEqual(prof.style_rules.splitlines()[-2:], [OPENING_RULE, FIT_RULE])
-        # The opening is motivation plus a short profile: a story read like a blog post.
-        self.assertIn("motivation and a short profile", OPENING_RULE)
-        self.assertIn("No scene or story unless the user asks", OPENING_RULE)
+        self.assertEqual(prof.style_rules, DEFAULT_STYLE_RULES)
+        self.assertEqual(len(prof.style_rules.splitlines()), 2)  # dashes, "not X but Y"
+        # The opening and the fit are jac's letter rules (rules/applications.md), not the
+        # user's: in here they read as the user's word, which Claude breaks only on a yes.
+        self.assertNotIn("Open with", prof.style_rules)
+        self.assertNotIn("Let the evidence speak", prof.style_rules)
+        # jac still checks both.
         self.assertTrue(prof.style_candidate_first)
         self.assertTrue(prof.style_no_fit_claims)
 
@@ -143,9 +145,9 @@ def _basis_migration():
     return importlib.import_module("spa.migrations.0009_dossier_basis")
 
 
-def _profile_migration():
+def _letter_rules_migration():
     """spa.0010, imported where it's used: a red test run has no such module yet."""
-    return importlib.import_module("spa.migrations.0010_opening_motivation_profile")
+    return importlib.import_module("spa.migrations.0010_letter_rules_leave_style_rules")
 
 
 class DossierBasisMigrationTests(TestCase):
@@ -173,15 +175,14 @@ class DossierBasisMigrationTests(TestCase):
 
     def test_the_old_opening_rule_becomes_the_new_one_where_it_is_unchanged(self):
         m = _basis_migration()
-        self.assertEqual(m.NEW_OPENING_RULE, _profile_migration().OLD_OPENING_RULE)
+        self.assertEqual(m.NEW_OPENING_RULE, _letter_rules_migration().OPENING_RULE)
         self.assertEqual(m.OLD_OPENING_RULE, _rule_migration.OPENING_RULE)
-        new = m.NEW_OPENING_RULE
-        old = m.OLD_OPENING_RULE
+        new, old, fit = m.NEW_OPENING_RULE, m.OLD_OPENING_RULE, _rule_migration.FIT_RULE
         verbatim, edited, none, full = (
             PersonalityProfile.objects.get(user=User.objects.create_user(name))
             for name in ("verbatim", "edited", "none", "full")
         )
-        verbatim.style_rules = f"No exclamation marks.\n{old}\n{FIT_RULE}"
+        verbatim.style_rules = f"No exclamation marks.\n{old}\n{fit}"
         edited.style_rules = old.replace("plainly", "simply")
         none.style_rules = "No exclamation marks."
         # The new rule is longer: where it wouldn't fit, the old one stays.
@@ -191,18 +192,14 @@ class DossierBasisMigrationTests(TestCase):
         m.new_opening_rule(apps, None)
         for prof in (verbatim, edited, none, full):
             prof.refresh_from_db()
-        self.assertEqual(
-            verbatim.style_rules, f"No exclamation marks.\n{new}\n{FIT_RULE}"
-        )
+        self.assertEqual(verbatim.style_rules, f"No exclamation marks.\n{new}\n{fit}")
         self.assertEqual(edited.style_rules, old.replace("plainly", "simply"))
         self.assertEqual(none.style_rules, "No exclamation marks.")
         self.assertTrue(full.style_rules.endswith(old))
 
         m.old_opening_rule(apps, None)
         verbatim.refresh_from_db()
-        self.assertEqual(
-            verbatim.style_rules, f"No exclamation marks.\n{old}\n{FIT_RULE}"
-        )
+        self.assertEqual(verbatim.style_rules, f"No exclamation marks.\n{old}\n{fit}")
 
 
 class AnecdoteModelTests(TestCase):
@@ -590,32 +587,37 @@ class AnecdoteAPITests(APITestCase):
         self.assertEqual(r.status_code, 404)
 
 
-class OpeningProfileMigrationTests(TestCase):
-    """spa.0010: the opening rule an account still has word for word becomes motivation plus a
-    short profile; one the user edited stays theirs."""
+class LetterRulesMigrationTests(TestCase):
+    """spa.0010: jac's opening and fit rules leave the style rules where an account has them
+    word for word, as lines of their own. The user's own rules, and a copy they edited, stay."""
 
-    def test_the_story_opening_becomes_motivation_and_profile(self):
-        m = _profile_migration()
-        self.assertEqual(m.NEW_OPENING_RULE, OPENING_RULE)
-        old = m.OLD_OPENING_RULE
-        verbatim, edited = (
+    def test_jacs_letter_rules_leave_the_style_rules(self):
+        m = _letter_rules_migration()
+        self.assertEqual(m.STORY_OPENING_RULE, _rule_migration.OPENING_RULE)
+        self.assertEqual(m.OPENING_RULE, _basis_migration().NEW_OPENING_RULE)
+        self.assertEqual(m.FIT_RULE, _rule_migration.FIT_RULE)
+        opening, fit = m.OPENING_RULE, m.FIT_RULE
+        edited_opening = opening.replace("plainly", "simply")
+        default, own, story, edited, untouched = (
             PersonalityProfile.objects.get(user=User.objects.create_user(name))
-            for name in ("verbatim", "edited")
+            for name in ("default", "own", "story", "edited", "untouched")
         )
-        verbatim.style_rules = f"No exclamation marks.\n{old}\n{FIT_RULE}"
-        edited.style_rules = old.replace("plainly", "simply")
-        for prof in (verbatim, edited):
+        default.style_rules = f"{DEFAULT_STYLE_RULES}\n{opening}\n{fit}"
+        own.style_rules = (
+            f"No exclamation marks.\n{opening}\nNever say passionate.\n{fit}"
+        )
+        story.style_rules = f"{m.STORY_OPENING_RULE}\n{fit}"  # spa.0009 had no room
+        edited.style_rules = f"{edited_opening}\n{fit}"
+        untouched.style_rules = "No exclamation marks."
+        for prof in (default, own, story, edited, untouched):
             prof.save()
-        m.new_opening_rule(apps, None)
-        for prof in (verbatim, edited):
+        m.remove_rules(apps, None)
+        for prof in (default, own, story, edited, untouched):
             prof.refresh_from_db()
+        self.assertEqual(default.style_rules, DEFAULT_STYLE_RULES)
         self.assertEqual(
-            verbatim.style_rules, f"No exclamation marks.\n{OPENING_RULE}\n{FIT_RULE}"
+            own.style_rules, "No exclamation marks.\nNever say passionate."
         )
-        self.assertEqual(edited.style_rules, old.replace("plainly", "simply"))
-
-        m.old_opening_rule(apps, None)
-        verbatim.refresh_from_db()
-        self.assertEqual(
-            verbatim.style_rules, f"No exclamation marks.\n{old}\n{FIT_RULE}"
-        )
+        self.assertEqual(story.style_rules, "")
+        self.assertEqual(edited.style_rules, edited_opening)  # theirs now
+        self.assertEqual(untouched.style_rules, "No exclamation marks.")

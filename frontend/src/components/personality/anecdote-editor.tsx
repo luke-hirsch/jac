@@ -164,7 +164,7 @@ export function AnecdoteEditor({
               />
               <p className="text-xs text-muted-foreground">
                 {form.fits_when.trim().length}/{MAX_FITS_WHEN_LEN}. The
-                employers, sectors or places it opens a letter for.
+                employers, sectors or places it suits.
               </p>
               {shown("fits_when")}
             </div>

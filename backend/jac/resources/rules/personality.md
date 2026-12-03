@@ -30,7 +30,7 @@ to you in. A story stays in the words the user told it in.
 ## Collecting anecdotes
 
 1. **Ask for moments, one question at a time.** General questions ("what are you proud of?") get
-   statements, and a letter needs a scene. So ask for one: a time something went wrong at work
+   statements, and an anecdote needs a scene. So ask for one: a time something went wrong at work
    and what they did next; the first time they built or fixed something on their own; where they
    grew up, and a scene from there they still see; a moment they changed their mind, and what
    did it; an evening they stayed on without being asked, and why; someone who taught them
@@ -129,7 +129,7 @@ reaches the personality, and it survives the next rewrite.
 
 ## In a letter
 
-The rules from `get_career` cover it: the personality shapes the emphasis, the style the voice,
-and an anecdote is told rarely: to open a letter only where its `fits_when` clearly matches, in
-the body only when the posting or the user asks for one or you recommend it strongly, and always
-after the user's yes.
+The rules from `get_career` cover it: the personality shapes the motivation and the emphasis,
+the style the voice, and an anecdote is told rarely. The first draft tells none unless the user
+asked for one; where one clearly fits (its `fits_when` matches, or the posting asks for a story),
+suggest it in a line after the draft with the reason, and tell it only after the user's yes.

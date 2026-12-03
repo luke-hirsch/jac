@@ -97,7 +97,7 @@ export function validateAnecdote(
   if (!draft.story.trim()) errors.story = "It needs the story.";
   if (draft.use === "story" && !draft.fits_when.trim())
     errors.fits_when =
-      "A story to tell says when it fits: the employers, sectors or places it opens a letter for.";
+      "A story to tell says when it fits: the employers, sectors or places it suits.";
   for (const [field, cap] of caps)
     if (draft[field].trim().length > cap)
       errors[field] = `Keep it under ${cap} characters.`;

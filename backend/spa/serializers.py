@@ -244,7 +244,7 @@ class AnecdoteSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {
                     "fits_when": "A story to tell says when it fits: the employers, sectors "
-                    "or places it opens a letter for."
+                    "or places it suits."
                 }
             )
         if current is None:
